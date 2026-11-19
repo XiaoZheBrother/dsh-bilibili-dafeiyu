@@ -1029,8 +1029,13 @@ def feiyu_reserve(db, policy, bvid, rpid, owner, account, text, now=None, *, inv
         conn.execute('BEGIN IMMEDIATE')
         if conn.execute('SELECT 1 FROM sends WHERE target=?',(target,)).fetchone():
             raise ValueError('目标已处理或结果待核实，禁止重复发送')
-        if conn.execute('SELECT count(*) FROM sends WHERE day=?',(day,)).fetchone()[0] >= 20:
-            raise ValueError('北京时间当天已达 20 条发送尝试上限')
+        daily_limit = policy.get('dailyAttempts', 20)
+        if type(daily_limit) is not int or not 1 <= daily_limit <= 500:
+            raise ValueError('每日公开发送上限配置无效')
+        if conn.execute('SELECT count(*) FROM sends WHERE day=?',(day,)).fetchone()[0] >= daily_limit:
+            raise ValueError(f'北京时间当天已达 {daily_limit} 条发送尝试上限')
+        if rpid == 0 and conn.execute("SELECT count(*) FROM sends WHERE day=? AND target LIKE '%:0'", (day,)).fetchone()[0] >= 20:
+            raise ValueError('当天主动新评论已达 20 条上限')
         latest = conn.execute('SELECT MAX(ts) FROM sends').fetchone()[0]
         if latest is not None and clock.timestamp()-latest < 300:
             raise ValueError('两次公开发送至少间隔 5 分钟')

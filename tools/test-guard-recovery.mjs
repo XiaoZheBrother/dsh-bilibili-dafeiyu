@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -16,6 +16,10 @@ try {
   assert.equal(guardSendReady(file,'2026-11-20',1299999),false)
   assert.equal(guardSendReady(file,'2026-11-20',1300000),true)
   for(let i=3;i<20;i++) insert.run('BV1gusY6kEt5:'+i,'sent')
+  assert.equal(guardSendReady(file,'2026-11-20',1400000),false)
+  writeFileSync(join(dir, 'feiyu-policy.json'), JSON.stringify({ dailyAttempts: 40 }))
+  assert.equal(guardSendReady(file,'2026-11-20',1400000),true)
+  for(let i=20;i<40;i++) insert.run('BV1gusY6kEt5:'+i,'reserved')
   assert.equal(guardSendReady(file,'2026-11-20',1400000),false)
   ledger.close()
 } finally { rmSync(dir,{recursive:true}) }
