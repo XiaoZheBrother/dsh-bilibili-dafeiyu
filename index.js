@@ -1,3 +1,4 @@
+import { reservedReplies, guardSendReady, hasUnresolvedRound } from './lib/guard-recovery.mjs'
 import { installMemoryContext } from './lib/memory-context.mjs'
 import { PEAK_DEFAULTS, validatePeakConfig, peakSchedule } from './lib/peak-schedule.mjs'
 import { GrowthBridge } from './lib/growth-bridge.mjs'
@@ -2030,6 +2031,17 @@ const pondAccount = async () => {
         }
       } catch { /* 抓不到就算了，不影响值班 */ }
     }
+    if (why === 'guard') {
+      const batch = readJson(guardQueueFile, {}).items || []
+      child.once('spawn', () => {
+        const state = readGuard()
+        for (const item of batch) {
+          const pending = state.pending[String(item.rpid)]
+          if (pending) pending.n = (pending.n || 0) + 1
+        }
+        saveGuard(state)
+      })
+    }
     child.once('spawn',()=>{try{character.db.prepare('UPDATE operations SET result=? WHERE id=?').run(JSON.stringify({pid:child.pid,hostPid:process.pid,why}),operation)}catch(e){log('子进程标识归档待核实：'+e.message)}})
     child.stdout?.on('data', pick)
     child.stderr?.on('data', pick)
@@ -2102,7 +2114,7 @@ const pondAccount = async () => {
     refreshCfg()
     if(why!=='manual'&&peakSchedule(cfg).blocked)return {started:false,reason:'peak-hours',error:peakSchedule(cfg).reason}
     if(dutyRun||dutyFinalizing)return {started:false,busy:true,error:'上一轮尚未完成'}
-    if(character.db.prepare("SELECT id FROM operations WHERE kind LIKE 'round:%' AND state='uncertain' LIMIT 1").get())return {started:false,busy:true,error:'上次宿主中断，旧轮次结果未核实；先确认旧进程已退出，禁止自动重跑'}
+    if(hasUnresolvedRound(character.db))return {started:false,busy:true,error:'上次宿主中断，旧轮次结果未核实；先确认旧进程已退出，禁止自动重跑'}
     try {
       const chk = await checkDutyModel()
       if (!chk.ok) {
@@ -2408,6 +2420,7 @@ const pondAccount = async () => {
     /* ⭐ 对账（2026-10-22 用户实测抓到的坑）：上一轮**派出去**的，只有真的在守护记录里
      *    出现 `reply ok:true` 才算回过；没发出去的下轮接着回，不能因为「派过」就当成回过。
      *    以前派发即记 seen + 水位同时推进 ⇒ 值班一挂，那几条就永远丢了。 */
+    const accounted = reservedReplies(join(stateDir, 'feiyu-sends.sqlite3'))
     const answered = guardAnswered()
     /* ⭐ 日额度用完就**根本别扫**（2026-10-22）：扫了也回不了，还白烧风控额度；
      *    更要紧的是水位会越过这一批（见 ⑤ 的 room===0 分支），明天补不回来。
@@ -2419,7 +2432,7 @@ const pondAccount = async () => {
       return { ok: true, skipped: 'daily-cap', queued: 0, items: [] }
     }
     for (const [rpid, p] of Object.entries(st.pending)) {
-      if (answered.all.has(rpid)) { st.seen[rpid] = p.at; delete st.pending[rpid] }
+      if (accounted.has(rpid) || answered.all.has(rpid)) { st.seen[rpid] = p.at; delete st.pending[rpid] }
     }
     /* ⭐ 旧版本（1.3.0 早期）「派发即记 seen」留下的账：seen 里有、但守护记录里没有 ok 回执的，
      *    说明当时根本没发出去 —— 把它们当成 pending 补回来（只回溯 2 天，别把陈年老账翻出来重发）。
@@ -2431,7 +2444,7 @@ const pondAccount = async () => {
     if (st.v < 2) {
       const legacyCut = Date.now() - 2 * 86_400_000
       for (const [rpid, iso] of Object.entries(st.seen)) {
-        if (answered.all.has(rpid) || st.pending[rpid]) continue
+        if (accounted.has(rpid) || answered.all.has(rpid) || st.pending[rpid]) continue
         const t = Date.parse(String(iso))
         if (!(t >= legacyCut)) continue
         st.pending[rpid] = { at: String(iso), n: 1 }
@@ -2516,7 +2529,7 @@ const pondAccount = async () => {
       const invited = Number.isSafeInteger(since) && since > 0 && Number(it.at_time) >= since
       if (!g.whitelist.has(uid) && !invited) { skip.wl++; continue }
       if (g.selfUid && uid === g.selfUid) { skip.owner++; continue }
-      if (st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
+      if (accounted.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
       seenRpid.add(rpid)
       fresh.push({
         kind: 'at', invited, uid, rpid,
@@ -2544,7 +2557,7 @@ const pondAccount = async () => {
         if (!worthReplying(c?.text)) { skip.junk++; continue }
       } else if (!g.whitelist.has(uid)) { skip.wl++; continue }
       if (g.selfUid && uid === g.selfUid) { skip.owner++; continue }
-      if (st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
+      if (accounted.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
       seenRpid.add(rpid)
       fresh.push({
         kind: 'comment', uid, rpid,
@@ -2585,7 +2598,7 @@ const pondAccount = async () => {
       const p = st.pending[k]
       /* 条目细节跟着 pending 一起存：清单文件会被提示词构建删掉，挂了就只剩这个能还原 */
       st.pending[k] = {
-        at: nowIso, n: (p?.n || 0) + 1,
+        at: nowIso, n: p?.n || 0,
         item: { kind: t.kind, invited: t.invited === true, ctime: t.ctime, bvid: t.bvid, rpid: t.rpid, uid: t.uid, uname: t.uname, text: String(t.text || '').slice(0, 300), root: Number(t.root) || 0 },
       }
     }
@@ -2669,6 +2682,7 @@ const pondAccount = async () => {
       guardLastAt = Date.now()
       if (dutyRun || dutyFinalizing) { log('守护：上一轮还在跑，这次先不扫'); return }
       await coordinator.reserve('guard-scan-and-dispatch', async () => {
+      if (!guardSendReady(join(stateDir, 'feiyu-sends.sqlite3'), dayKey(new Date()))) return
       const r = await guardScan()
       if (r?.queued > 0) {
         log(`守护：扫到 ${r.queued} 条待回复（${r.items.map((i) => i.uname || i.uid).join('、')}）`)

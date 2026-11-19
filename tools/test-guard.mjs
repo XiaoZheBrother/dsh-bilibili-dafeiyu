@@ -117,8 +117,8 @@ ok(/daily = \{ date: [^,}]+?, count: answered\.today\.size \}/.test(src),
   '每日计数应取真发出去的条数（answered.today），不能用派发数累加')
 ok(/if \(room === 0\) \{[\s\S]{0,220}?skipped: 'daily-cap'/.test(src),
   '日额度用完应直接返回、连扫都不扫（扫了也回不了，还会把水位推过这一批）')
-ok(/at: nowIso, n: \(p\?\.n \|\| 0\) \+ 1,/.test(src),
-  '派发应只记 pending（含尝试次数），不能直接记 seen（否则失败了永远不重试）')
+ok(/at: nowIso, n: p\?\.n \|\| 0,/.test(src),
+  '扫描应保留 pending 的实际派发次数，不能直接记 seen（否则失败了永远不重试）')
 ok(/item: \{ kind: t\.kind, invited: t\.invited === true, ctime: t\.ctime, bvid: t\.bvid, rpid: t\.rpid/.test(src),
   'pending 里要存条目细节：清单文件会被提示词构建删掉，挂了只剩这个能还原')
 ok(/const MAX_TRY = 3/.test(src) && /p\.n >= MAX_TRY/.test(src), '同一 rpid 试满 3 次应放弃，避免死循环')
