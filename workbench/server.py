@@ -11,13 +11,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from interactions import read_interactions
+from proposals import Desk
 from portrait import portrait_snapshot
 from pond import Pond, PondError
 import media_actions as media
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_HOME = Path(os.environ.get('DSH_HOME', str(Path.home()/'.dsh')))
-STATIC = {'/navigation.js': ('navigation.js','text/javascript; charset=utf-8'), '/plugins.js': ('plugins.js','text/javascript; charset=utf-8'), '/media.js': ('media.js','text/javascript; charset=utf-8'), '/': ('index.html','text/html; charset=utf-8'), '/app.js': ('app.js','text/javascript; charset=utf-8'),
+STATIC = {'/proposals.js': ('proposals.js','text/javascript; charset=utf-8'), '/navigation.js': ('navigation.js','text/javascript; charset=utf-8'), '/plugins.js': ('plugins.js','text/javascript; charset=utf-8'), '/media.js': ('media.js','text/javascript; charset=utf-8'), '/': ('index.html','text/html; charset=utf-8'), '/app.js': ('app.js','text/javascript; charset=utf-8'),
           '/portrait.js': ('portrait.js','text/javascript; charset=utf-8'),
           '/portrait.css': ('portrait.css','text/css; charset=utf-8'),
           '/style.css': ('style.css','text/css; charset=utf-8'),
@@ -179,6 +180,10 @@ def handler_for(home,port,pond=None,read_only=False):
             if self.headers.get('Sec-Fetch-Site')=='cross-site':
                 return self.respond(403,b'{"error":"cross site denied"}')
             path=urlsplit(self.path).path
+            if path=='/api/proposals':
+                file=home/'feiyu-runtime/proposals.sqlite3'
+                value=Desk(home).view() if file.exists() else {'items':[], 'monthly':10000000}
+                return self.respond(200,json.dumps(value,ensure_ascii=False).encode())
             if path=='/api/portrait':
                 return self.respond(200,json.dumps(portrait_snapshot(home),ensure_ascii=False).encode())
             if path=='/api/plugins':
@@ -201,7 +206,7 @@ def handler_for(home,port,pond=None,read_only=False):
             if read_only:
                 return self.respond(403,b'{"error":"Preview is read-only"}')
             path=self.path
-            if path not in ('/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
+            if path not in ('/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
                 return self.respond(405,b'{"error":"unsupported operation"}')
             if (self.headers.get('Host') not in (f'127.0.0.1:{port}',f'localhost:{port}')
                 or self.headers.get('Origin')!='http://'+self.headers.get('Host','')
@@ -218,7 +223,12 @@ def handler_for(home,port,pond=None,read_only=False):
                 self.body_consumed=True
                 try:body=json.loads(self.rfile.read(length))
                 except (ValueError,OSError):raise PondError(400,'请求不完整或格式错误')
-                if path.startswith('/api/media/'):
+                if path=='/api/proposals':
+                    if not isinstance(body,dict):raise PondError(400,'提案格式错误')
+                    try:Desk(home).decide(body);result={'ok':True}
+                    except ValueError as e:raise PondError(409,str(e))
+                    except Exception:raise PondError(503,'操作未完成，请检查网络后刷新')
+                elif path.startswith('/api/media/'):
                     if not isinstance(body,dict):raise PondError(400,'请求格式错误')
                     try:
                         if path.endswith('/config'):result=media.configure(home,body)
@@ -254,6 +264,7 @@ if __name__=='__main__':
             sys.stdin.buffer.read()
             server.shutdown()
         threading.Thread(target=parent_closed,daemon=True).start()
+    if not args.read_only:Desk(args.home).start()
     print(f'Feiyu Studio: http://127.0.0.1:{server.server_port}',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass
