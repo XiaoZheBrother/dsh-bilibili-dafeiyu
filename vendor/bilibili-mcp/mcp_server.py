@@ -2509,6 +2509,47 @@ async def bili_received_at_and_likes() -> str:
 _BV_PATTERN = re.compile(r"BV[0-9A-Za-z]{10}")
 
 
+async def read_thread_replies(cred, bvids, watermarks):
+    """Read direct replies to this account. Only return threads on monitored videos."""
+    started = int(time.time())
+    floors = {bv: int(watermarks.get("thread:" + bv) or started - 7 * 86400) - 300 for bv in bvids}
+    rows = []
+    if not floors:
+        return rows, {}
+    args = {}
+    visited = set()
+    while True:
+        page = await session.get_replies(credential=cred, **args)
+        notices = page["items"] or []
+        for notice in notices:
+            item = notice.get("item") or {}
+            if item.get("type") != "reply" or item.get("business_id") != 1:
+                continue
+            match = _BV_PATTERN.search(item.get("uri") or "")
+            bv = match.group(0) if match else ""
+            ts = int(notice.get("reply_time") or 0)
+            if bv not in floors or ts < floors[bv]:
+                continue
+            root, parent, source = (int(item.get(k) or 0) for k in ("root_id", "target_id", "source_id"))
+            if not all((root, parent, source)):
+                continue
+            author = notice.get("user") or {}
+            rows.append({"bvid": bv, "ctime": ts, "rpid": source, "root": root,
+                         "uid": int(author.get("mid") or 0), "uname": author.get("nickname", ""),
+                         "text": re.sub(r"^回复\s*@[^:：\n]{1,40}\s*[:：]\s*", "", item.get("source_content") or ""),
+                         "previous": item.get("target_reply_content") or "",
+                         "question": item.get("root_reply_content") or "", "followup": True})
+        cursor = page.get("cursor") or {}
+        if not notices or cursor.get("is_end") or min(int(n.get("reply_time") or 0) for n in notices) < min(floors.values()):
+            break
+        key = (cursor.get("id"), cursor.get("time"))
+        if not all(key) or key in visited:
+            raise ValueError("invalid reply inbox cursor")
+        visited.add(key)
+        args = {"last_reply_id": key[0], "reply_time": key[1]}
+    return rows, {"thread:" + bv: started for bv in floors}
+
+
 @tool()
 async def bili_guard_scan(
     bvids: list[str] = None,
@@ -2669,9 +2710,15 @@ async def bili_guard_scan(
         except Exception as e:
             errors.append(f"{bvid}: {type(e).__name__}: {e}")
 
+    try:
+        followups, thread_cursor = await read_thread_replies(cred, bvids or [], since_ctimes)
+    except Exception as exc:
+        errors.append(f"reply inbox: {type(exc).__name__}: {exc}")
+        followups, thread_cursor = [], {}
     return json.dumps({
         "at": at_list,
         "comments": comments,
+        "followups": followups, "thread_cursor": thread_cursor,
         "at_cursor": at_cursor,
         "errors": errors,
     }, ensure_ascii=False)

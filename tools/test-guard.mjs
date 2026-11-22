@@ -82,8 +82,12 @@ for (const bad of [null, undefined, 0, {}]) {
   ok(!threw && r === false, `非字符串输入 ${JSON.stringify(bad)} 应返回 false 且不抛`)
 }
 
+const closing = Function(src.slice(src.indexOf('const isClosingReply ='), src.indexOf('const worthReplying =')) + ';return isClosingReply')()
+for (const msg of ['谢谢解答，我去试试', '原来如此，学到了', '[打call]', '加群领优惠券']) ok(closing(msg), '收尾或推广：' + msg)
+for (const msg of ['插件链接在哪？', '谢谢，那怎么配置', '我想知道两者有什么区别', '？']) ok(!closing(msg), '追问：' + msg)
+
 // 接线：index.js 里评论通道必须走这个判据，且白名单在大号视频下要让路
-ok(/if \(g\.ownAll\) \{\s*\n\s*if \(!worthReplying\(c\?\.text\)\) \{ skip\.junk\+\+; continue \}/.test(src),
+ok(/if \(g\.ownAll\) \{\s*\n\s*if \(!c\.followup && !worthReplying\(c\?\.text\)\) \{ skip\.junk\+\+; continue \}/.test(src),
   '评论通道应写成：ownAll 时只按 worthReplying 过滤（跳过原因也要计数）')
 ok(/if \(!g\.ownAll && !g\.whitelist\.size && !Object\.keys\(g\.external\)\.length\) return \{ ok: false, skipped: 'no-whitelist' \}/.test(src),
   '白名单只在「不开大号视频全回」时才是硬门槛')
@@ -119,7 +123,7 @@ ok(/if \(room === 0\) \{[\s\S]{0,220}?skipped: 'daily-cap'/.test(src),
   '日额度用完应直接返回、连扫都不扫（扫了也回不了，还会把水位推过这一批）')
 ok(/at: nowIso, n: p\?\.n \|\| 0,/.test(src),
   '扫描应保留 pending 的实际派发次数，不能直接记 seen（否则失败了永远不重试）')
-ok(/item: \{ kind: t\.kind, invited: t\.invited === true, ctime: t\.ctime, bvid: t\.bvid, rpid: t\.rpid/.test(src),
+ok(/item: \{ kind: t\.kind, previous: t\.previous, question: t\.question, invited: t\.invited === true, ctime: t\.ctime, bvid: t\.bvid, rpid: t\.rpid/.test(src),
   'pending 里要存条目细节：清单文件会被提示词构建删掉，挂了只剩这个能还原')
 ok(/const MAX_TRY = 3/.test(src) && /p\.n >= MAX_TRY/.test(src), '同一 rpid 试满 3 次应放弃，避免死循环')
 ok(/seen 里有、但守护记录里没有 ok 回执的/.test(src), '旧版「派发即记 seen」的账应能补回成 pending')

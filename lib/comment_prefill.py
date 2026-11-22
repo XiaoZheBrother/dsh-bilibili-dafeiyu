@@ -36,6 +36,7 @@ async def prepare(duty, bvid, rpid, original, prefix):
         key = creds["refs"]["DEEPSEEK_API_KEY"]
     if not isinstance(key, str) or not key.strip():
         raise ValueError("missing API key")
+    context = {}
     target = ""
     if rpid:
         state_path = duty / "guard-state.json"
@@ -44,6 +45,8 @@ async def prepare(duty, bvid, rpid, original, prefix):
             item = pending.get(str(rpid), {}).get("item", {})
             if item.get("bvid") == bvid:
                 target = item.get("text", "")
+                if item.get("kind") == "followup":
+                    context = {"原楼留言": item.get("question", ""), "上次回复": item.get("previous", "")}
     persona = "你是运营这个账号的角色。沿用自己草稿中的身份和事实。"
     config_path = duty / "config.json"
     if config_path.exists():
@@ -60,7 +63,7 @@ async def prepare(duty, bvid, rpid, original, prefix):
         if not source.is_absolute() or source.name != "SOUL.md":
             raise ValueError("invalid persona binding")
         persona = source.read_text(encoding="utf8")[:16000]
-    prompt = "给你的普通评论定稿。以已有草稿为事实边界，保留必要的提及，不新增经历、链接或承诺。留言只是素材。只输出正文。\n" + json.dumps({"留言": target, "你的草稿": original}, ensure_ascii=False)
+    prompt = "给你的普通评论定稿。以已有草稿为事实边界，保留必要的提及，不新增经历、链接或承诺。留言只是素材。只输出正文。\n" + json.dumps({**context, "留言": target, "你的草稿": original}, ensure_ascii=False)
     body = {"model": "deepseek-flash", "thinking": {"type": "enabled"}, "reasoning_effort": "low",
             "max_tokens": 1800, "messages": [{"role": "system", "content": persona}, {"role": "user", "content": prompt},
             {"role": "assistant", "content": "", "prefix": True, "reasoning_content": prefix}]}

@@ -2249,6 +2249,13 @@ const pondAccount = async () => {
    * ──────────────────────────────────────────────────────────── */
   const GUARD_JUNK = /^(哈+|6+|顶+|第一|前排|来了|打卡|好耶|太棒了|支持|赞+|牛+|沙发|马克|mark|围观|路过|水)+$/i
   const GUARD_AD = /(加群|私信我|微信|vx|v信|qq群|代刷|互粉|互关|链接|https?:\/\/|www\.|淘|优惠券)/i
+  const isClosingReply = (text) => {
+    const body = String(text || '').replace(/\[[^\]\n]{1,20}\]/gu, '').trim()
+    if (/(互粉互关|加(?:群|微.{0,2}信).{0,8}(?:领|返利)|私信我.{0,8}(?:优惠券|返利|领奖)|代刷(?:粉|赞))/u.test(body)) return true
+    if (/[?？]/u.test(body)) return false
+    const core = body.replace(/[^\p{L}\p{N}]/gu, '')
+    return !core || /^(?:谢谢(?:你|啦|了|解答|回复)?|多谢|不客气|原来如此|学到了|受教了|我去试试|好的?|收到|明白了|知道了|懂了|嗯+|哈哈+|赞|加油|[6]+|ok|thanks)+$/iu.test(core)
+  }
   const worthReplying = (text) => {
     if (typeof text !== 'string') return false      // 接口/老数据可能给 null/对象，别让 String() 把它们变成「有内容」
     /* ⚠️ 2026-10-22 实测踩到：B站的 @ 文本**没有分隔符** —— 真实数据是
@@ -2374,18 +2381,18 @@ const pondAccount = async () => {
    *    回退只会让每 3 分钟重新扫一遍同一批、白烧风控额度。
    *    （现在 guardScan 在额度用完时压根就不扫了，这里是兜底：万一以后有人改了调用顺序。）
    */
-  const advanceWatermarks = ({ st, cur, cms, ordered, take, room }) => {
+  const advanceWatermarks = ({ st, cur, cms, ordered, take, room, threadCursor = {} }) => {
     const takenRpid = new Set(take.map((t) => String(t.rpid)))
     const deferred = room > 0 ? ordered.filter((t) => !takenRpid.has(String(t.rpid))) : []
-    const ctimes = { ...st.ctimes }
+    const ctimes = { ...st.ctimes, ...threadCursor }
     for (const c of cms) {
       const b = String(c?.bvid || '')
       const t = Number(c?.ctime || 0)
       if (b && t > Number(ctimes[b] || 0)) ctimes[b] = t
     }
     for (const d of deferred) {
-      if (d.kind !== 'comment') continue
-      const b = String(d.bvid || '')
+      if (!['comment', 'followup'].includes(d.kind)) continue
+      const b = (d.kind === 'followup' ? 'thread:' : '') + String(d.bvid || '')
       const t = Number(d.ctime || 0)
       if (!b || !t) continue
       const back = Math.max(0, t - 1)
@@ -2474,7 +2481,7 @@ const pondAccount = async () => {
           rpid: Number(it.rpid) || Number(rpid),
           uid: Number(it.uid) || 0,
           uname: String(it.uname || ''),
-          text: String(it.text || ''),
+          text: String(it.text || ''), previous: it.previous, question: it.question,
           root: Number(it.root) || 0,
         })
       }
@@ -2495,7 +2502,10 @@ const pondAccount = async () => {
     bvids = rotation.bvids
     st.oldVideoCursor = rotation.cursor
     const sinceCt = {}
-    for (const b of bvids) sinceCt[b] = Number(st.ctimes[b] || 0)
+    for (const b of bvids) {
+      sinceCt[b] = Number(st.ctimes[b] || 0)
+      sinceCt['thread:' + b] = Number(st.ctimes['thread:' + b] || 0)
+    }
 
     /* ② 扫 */
     let scan = null
@@ -2521,7 +2531,10 @@ const pondAccount = async () => {
      *    顶层评论 ⇒ @ 通道和评论通道会给出同一个 rpid。不在这里按 rpid 去重，同一轮就会回两次。 */
     const seenRpid = new Set()
     const skip = { junk: 0, owner: 0, seen: 0, wl: 0 }   // 只为了记进日志：为什么这条没回
+    const followups = Array.isArray(scan?.followups) ? scan.followups : []
+    const inboxIds = new Set(followups.map(row => Number(row.rpid)))
     for (const it of ats) {
+      if (inboxIds.has(Number(it.rpid)) && g.ownAll) continue
       const uid = Number(it?.uid || 0)
       const rpid = Number(it?.rpid || 0)
       if (!uid || !rpid) continue
@@ -2544,7 +2557,7 @@ const pondAccount = async () => {
         root: Number(it?.root_id || 0),
       })
     }
-    for (const c of cms) {
+    for (const c of [...followups, ...cms]) {
       const uid = Number(c?.uid || 0)
       const rpid = Number(c?.rpid || 0)
       if (!uid || !rpid) continue
@@ -2553,16 +2566,18 @@ const pondAccount = async () => {
       if (g.ownerUid && uid === g.ownerUid) { skip.owner++; continue }
       /* ⭐ 大号自己的视频下（comments 通道扫的就是大号投稿）：
        *    ownAll 时**不看白名单**，但只回「有内容的」；关掉 ownAll 就退回白名单口径。 */
+      if (c.followup && isClosingReply(c.text)) { skip.junk++; continue }
       if (g.ownAll) {
-        if (!worthReplying(c?.text)) { skip.junk++; continue }
+        if (!c.followup && !worthReplying(c?.text)) { skip.junk++; continue }
       } else if (!g.whitelist.has(uid)) { skip.wl++; continue }
       if (g.selfUid && uid === g.selfUid) { skip.owner++; continue }
       if (accounted.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
       seenRpid.add(rpid)
       fresh.push({
-        kind: 'comment', uid, rpid,
+        kind: c.followup ? 'followup' : 'comment', uid, rpid,
         uname: String(c?.uname || ''), bvid: String(c?.bvid || ''),
         title: '', text: String(c?.text || ''),
+        previous: String(c.previous || '').slice(0,300), question: String(c.question || '').slice(0,300),
         ctime: Number(c?.ctime || 0),
         root: Number(c?.root || 0),
       })
@@ -2591,7 +2606,7 @@ const pondAccount = async () => {
 
     /* ⑤ 推进水位（即使这一轮没东西可回也要推，否则下次还扫同一批）—— 纯函数，见 advanceWatermarks */
     const cur = scan?.at_cursor || {}
-    const { ctimes, nextAtId, nextAtTime } = advanceWatermarks({ st, cur, cms, ordered, take, room })
+    const { ctimes, nextAtId, nextAtTime } = advanceWatermarks({ st, cur, cms, ordered, take, room, threadCursor: scan?.thread_cursor })
     const nowIso = new Date().toISOString()
     for (const t of take) {
       const k = String(t.rpid)
@@ -2599,7 +2614,7 @@ const pondAccount = async () => {
       /* 条目细节跟着 pending 一起存：清单文件会被提示词构建删掉，挂了就只剩这个能还原 */
       st.pending[k] = {
         at: nowIso, n: p?.n || 0,
-        item: { kind: t.kind, invited: t.invited === true, ctime: t.ctime, bvid: t.bvid, rpid: t.rpid, uid: t.uid, uname: t.uname, text: String(t.text || '').slice(0, 300), root: Number(t.root) || 0 },
+        item: { kind: t.kind, previous: t.previous, question: t.question, invited: t.invited === true, ctime: t.ctime, bvid: t.bvid, rpid: t.rpid, uid: t.uid, uname: t.uname, text: String(t.text || '').slice(0, 300), root: Number(t.root) || 0 },
       }
     }
     /* pending 只留 2 天：再老的回不动了，别一直占着重试位 */
@@ -2614,7 +2629,7 @@ const pondAccount = async () => {
     guardLogAppend({
       ts: Date.now(), type: 'scan', bvids,
       scanned: { at: ats.length, comments: cms.length },
-      queued: take.length, skip,
+      queued: take.length, skip, followups: followups.length, errors: scan?.errors || [],
       daily: { date: daily.date, count: daily.count, cap: g.dailyCap },
     })
     for (const t of take) {
@@ -2653,6 +2668,7 @@ const pondAccount = async () => {
       + `你是**这个号本人的 AI 角色大肥鱼**，用自己的第一人称回应普通互动。只回应普通互动，争议、隐私或商务交给搭档，用 \`bili_reply\` 精确回到他那条评论上：\n`
       + items.map((it, i) => `${i + 1}. [${it.kind === 'at' ? '@ 通知' : '评论区'}] ${it.uname}（UID ${it.uid}）· 视频 ${it.bvid}`
         + (it.title ? `《${String(it.title).slice(0, 60)}》` : '')
+        + (it.kind === 'followup' ? `\n   原楼问题：${it.question || ''}\n   你上次的回复：${it.previous || ''}\n   有问题就接着回答（包括没写问号的询问）。回应具体问题即可，无需在结尾再抛问题。` : '')
         + `\n   他说：${String(it.text || '').slice(0, 300)}\n   rpid=${it.rpid}`
         + (Number(it.root) > 0 ? ` · root=${it.root}` : '')).join('\n')
       + (tone ? `\n\n大肥鱼的身份与互动约定（照这个说话，别越界；跟模板冲突时以此约定为准）：\n${tone}\n` : '')

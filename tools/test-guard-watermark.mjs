@@ -125,6 +125,12 @@ const baseState = (over = {}) => ({ atId: 0, atTime: 0, ctimes: {}, ...over })
   eq(r.ctimes[''], undefined, '空 bvid 不写进 ctimes')
 }
 
+{
+  const item = {kind:'followup', bvid:'BV1', ctime:220, rpid:2}
+  const result = advanceWatermarks({st:baseState(), cur:{}, cms:[{bvid:'BV1',ctime:300}], ordered:[item], take:[], room:1, threadCursor:{'thread:BV1':400}})
+  eq(result.ctimes.BV1, 300, '追问延后不会回退顶层游标')
+  eq(result.ctimes['thread:BV1'], 219, '未派发追问下轮仍可获取')
+}
 if (fails) {
   console.error(`\n✗ 水位推进：${n - fails}/${n} 通过，${fails} 条失败`)
   process.exit(1)
