@@ -62,3 +62,37 @@ class MediaTests(unittest.TestCase):
             body.update(m.submission(self.home,body))
             self.assertEqual(m.submission(self.home,body,True)["bvid"],"BV1234567890")
             with self.assertRaises(m.MediaError):m.submission(self.home,body,True)
+
+    def test_schedule_is_bound_to_preview_and_saved_once(self):
+        folder = Path(m.dashboard(self.home)["inbox"])
+        (folder/"s.mp4").write_bytes(b"sample")
+        (folder/"c.png").write_bytes(b"cover")
+        base = m.datetime.now(m.BEIJING) + m.timedelta(days=1)
+        when = base.isoformat(timespec="minutes")[:16]
+        body = dict(video="s.mp4", cover="c.png", title="test", description="", tags=["test"],
+                    publishMode="scheduled", scheduledAt=when)
+        zone = {"tid":17, "zone":12}
+        def fake(home, args, uid):
+            self.assertEqual(args[args.index("--schedule")+1], when+"+08:00")
+            if "--dry-run" in args:
+                return {"params":{"zone":zone}, "meta":{"dtime":int(m.publication_time(body).timestamp())}}
+            return {"bvid":"BV1234567890"}
+        with patch.object(m,"cli",side_effect=fake) as cli:
+            body.update(m.submission(self.home,body))
+            for edit in (dict(scheduledAt=(base+m.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")),
+                         dict(publishMode="now",scheduledAt=None), dict(scheduledAt="2001-01-01T00:00")):
+                with self.assertRaises(m.MediaError): m.submission(self.home,body|edit,True)
+            self.assertEqual(cli.call_count,1)
+            receipt = m.submission(self.home,body,True)
+            self.assertEqual(receipt["scheduledAt"],when)
+            self.assertEqual(m.dashboard(self.home)["history"][0]["receipt"],receipt)
+            with self.assertRaises(m.MediaError): m.submission(self.home,body,True)
+            self.assertEqual(cli.call_count,2)
+        with patch.object(m,"cli",return_value={"params":{"zone":zone}}):
+            with self.assertRaises(m.MediaError): m.submission(self.home,body)
+
+    def test_invalid_schedule(self):
+        for value in (None, "", "2026-02-30T12:00", "tomorrow", 1,
+                      (m.datetime.now(m.BEIJING)+m.timedelta(days=16)).strftime("%Y-%m-%dT%H:%M")):
+            with self.subTest(value=value), self.assertRaises(m.MediaError):
+                m.publication_time({"publishMode":"scheduled","scheduledAt":value})

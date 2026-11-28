@@ -96,7 +96,7 @@ def cli(home, args, uid=None):
     return result["data"]
 
 
-def deliver(home, kind, target, title, args, expected_uid):
+def deliver(home, kind, target, title, args, expected_uid, scheduled_at=None):
     uid, active = account(home)
     if uid != expected_uid:
         raise MediaError("绑定账号已变化，请重新预览")
@@ -122,6 +122,8 @@ def deliver(home, kind, target, title, args, expected_uid):
         if not BV.fullmatch(str(result.get("bvid", ""))):
             raise MediaError("缺少投稿回执，请在创作中心核对")
         receipt = {"bvid": result["bvid"]}
+        if scheduled_at:
+            receipt["scheduledAt"] = scheduled_at
     else:
         if not result.get("dmid"):
             raise MediaError("缺少弹幕回执，请核对发送记录")
@@ -142,7 +144,25 @@ def danmaku(home, bvid, page, seconds, text):
                    ["danmaku","send","--time",str(seconds),"--page",str(page),"--",bvid,text], uid)
 
 
+def publication_time(body):
+    mode = body.get("publishMode", "now")
+    value = body.get("scheduledAt")
+    if mode == "now" and value in (None, ""):
+        return None
+    if mode != "scheduled" or not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}", value):
+        raise MediaError("请选择发布方式并填写有效的北京时间")
+    try:
+        when = datetime.fromisoformat(value).replace(tzinfo=BEIJING)
+    except ValueError:
+        raise MediaError("定时发布时间无效") from None
+    remaining = when - datetime.now(BEIJING)
+    if not timedelta(hours=2) <= remaining <= timedelta(days=15):
+        raise MediaError("请选择从现在起 2 小时至 15 天内的北京时间")
+    return when
+
+
 def submission(home, body, confirm=False):
+    when = publication_time(body)
     folder = (runtime(home) / "media-inbox").resolve()
     def asset(name, extensions):
         filename = body.get(name, "")
@@ -162,19 +182,23 @@ def submission(home, body, confirm=False):
         raise MediaError("请填写 1 至 10 个标签")
     uid, _ = account(home)
     args = ["upload","video",video,"--cover",cover,"--title",title,"--desc",desc,"--ai-declare"]
+    if when:
+        args.extend(["--schedule", when.isoformat(timespec="minutes")])
     for tag in tags:
         args.extend(["--tag",tag])
     if confirm:
         zone = body.get("zone")
     else:
         preview = cli(home, ["--dry-run", *args], uid)
+        if when and preview.get("meta", {}).get("dtime") != int(when.timestamp()):
+            raise MediaError("投稿工具未确认定时时间，请检查工具版本后重新预览")
         zone = preview["params"]["zone"]
     if not isinstance(zone,dict) or not all(type(zone.get(k)) is int and zone[k]>0 for k in ("zone","tid")):
         raise MediaError("分区预测未成功，请调整标题后预览")
     args.extend(["--tid",str(zone["tid"]),"--zone",str(zone["zone"])])
     stamp = hmac.new(PREVIEW_KEY,json.dumps([uid,args,digest,cover_digest]).encode(),"sha256").hexdigest()
     if not confirm:
-        return {"preview":stamp,"uid":uid,"zone":zone}
+        return {"preview":stamp,"uid":uid,"zone":zone,"scheduledAt":body.get("scheduledAt") if when else None}
     if not isinstance(body.get("preview"),str) or not hmac.compare_digest(body["preview"], stamp):
         raise MediaError("稿件或素材已变动，请重新预览")
     with tempfile.TemporaryDirectory(dir=runtime(home),prefix="upload-") as temporary:
@@ -186,7 +210,7 @@ def submission(home, body, confirm=False):
                 if hashlib.file_digest(stream,"sha256").hexdigest() != expected:
                     raise MediaError("素材在确认时发生变化，请重新预览")
             args[2 if name == "video" else 4] = str(frozen)
-        return deliver(home,"投稿",digest,title,args,uid)
+        return deliver(home,"投稿",digest,title,args,uid,body.get("scheduledAt") if when else None)
 
 
 if __name__ == "__main__":

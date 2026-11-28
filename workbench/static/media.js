@@ -33,6 +33,7 @@
       const row = document.createElement('p');
       const bv = item.receipt?.bvid;
       row.textContent = item.kind + ' · ' + item.title + ' · ' + (bv || item.receipt?.dmid || '结果待核实，请先检查 B 站');
+      if (item.receipt?.scheduledAt) row.append(' · 计划公开 ' + displayTime(item.receipt.scheduledAt));
       if (bv) {
         const status = document.createElement('button');
         status.textContent = '查询审核状态';
@@ -57,7 +58,18 @@
     } catch (err) {config.querySelector('output').textContent = err.message;}
     finally {window.feiyuSettingsSetBusy?.(false);config.querySelector('fieldset').disabled=false;}
   };
-  function invalidate() {preview = null; send.disabled = true;}
+  const mode = upload.elements.publishMode, schedule = upload.elements.scheduledAt;
+  const displayTime = value => value.replace('T', ' ') + '（北京时间）';
+  function syncSchedule() {
+    const scheduled = mode.value === 'scheduled';
+    q('#schedule-field').hidden = !scheduled;
+    schedule.disabled = !scheduled;
+    schedule.required = scheduled;
+    send.textContent = scheduled ? '确认定时投稿' : '确认投稿';
+  }
+  mode.addEventListener('change', () => {syncSchedule(); invalidate();});
+  syncSchedule();
+  function invalidate() {preview = null; send.disabled = true; message.textContent = '';}
   upload.oninput = invalidate;
   upload.onsubmit = async e => {
     e.preventDefault();
@@ -69,8 +81,10 @@
     message.textContent = '正在检查素材、标签和分区…';
     try {
       const result = await request('/preview',body);
+      if (body.publishMode === 'scheduled' && result.scheduledAt !== body.scheduledAt) throw Error('服务端未确认定时时间，请刷新后重新预览');
       preview = {...body,preview:result.preview,zone:result.zone};
       message.textContent = '投稿到 UID ' + result.uid + ' · ' + (result.zone.zone_name || result.zone.tid_name) + ' · 自制 · 含 AI 生成内容。请核对上方稿件。';
+      if (result.scheduledAt) message.textContent += ' 计划公开：' + displayTime(result.scheduledAt);
       send.disabled = false;
     } catch (err) {message.textContent = err.message;}
     finally {upload.querySelector('fieldset').disabled = false;}
@@ -82,7 +96,7 @@
     sending = true;
     upload.querySelector('fieldset').disabled = true;
     message.textContent = '正在提交，请等待回执…';
-    try {const result = await request('/submit',body); message.textContent = '已提交 ' + result.bvid;}
+    try {const result = await request('/submit',body); message.textContent = '已提交 ' + result.bvid + (result.scheduledAt ? ' · 计划公开 ' + displayTime(result.scheduledAt) : '');}
     catch (err) {message.textContent = err.message;}
     finally {sending = false; upload.querySelector('fieldset').disabled = false; load().catch(()=>{});}
   };
