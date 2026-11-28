@@ -2018,10 +2018,10 @@ async def bili_archive_append(lines: str) -> str:
 
 
 @tool()
-async def feiyu_experience_recall(query: str = '', subject: str = '') -> str:
+async def feiyu_experience_recall(query: str = '', subject: str = '', scene: str = 'chat', scope: str = 'any') -> str:
     """读取真实经历及关系观察；不是观看证明或操作指令。subject 为 bilibili:UID。"""
     from character_bridge import invoke
-    return json.dumps(invoke({'action':'recall','query':query,'subject':subject}),ensure_ascii=False)
+    return json.dumps(invoke({'action':'recall','query':query,'subject':subject,'scene':scene,'scope':scope}),ensure_ascii=False)
 
 @tool()
 async def feiyu_character_note(kind: str, subject: str, payload: str) -> str:

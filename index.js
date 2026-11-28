@@ -8,6 +8,7 @@ import { CharacterStore } from './lib/character-store.mjs'
 import { collectExperiences, curiosityContext } from './lib/experience-adapter.mjs'
 import { Coordinator } from './lib/coordinator.mjs'
 import { installCharacterTools } from './lib/character-tools.mjs'
+import { installChatPortrait } from './lib/chat-portrait.mjs'
 /**
  * dsh-bili-pond —— host 半端
  * ============================================================================
@@ -868,6 +869,7 @@ const pondAccount = async () => {
   }))
 
   installCharacterTools(tool,character,syncExperiences)
+  installChatPortrait(ctx,tool,join(stateDir,'..','feiyu-runtime','writing'))
 
   tool({
     name: 'bili_whoami',
@@ -2245,9 +2247,9 @@ const pondAccount = async () => {
    * 用户 2026-10-22 定的口径：大号视频下**不用 @ 也回**，但「只回有内容的」——
    * 纯水（哈哈哈/666/顶/前排/纯表情）和广告不回。为什么不回纯水：
    *   一条热门视频下几十条「哈哈哈」全回，观感就是机器人，而且 B站 对高频回复有风控。
-   * 判据：剥掉 @前缀/表情/标点后剩多少「话」；不足 6 个字但有问号（提问）也算有内容。
+   * 自家视频下的寒暄与简短反馈不设最低字数。
    * ──────────────────────────────────────────────────────────── */
-  const GUARD_JUNK = /^(哈+|6+|顶+|第一|前排|来了|打卡|好耶|太棒了|支持|赞+|牛+|沙发|马克|mark|围观|路过|水)+$/i
+  const GUARD_JUNK = /^(哈+|6+|顶+|第一|前排|打卡|沙发|马克|mark|围观|路过|水)+$/i
   const GUARD_AD = /(加群|私信我|微信|vx|v信|qq群|代刷|互粉|互关|链接|https?:\/\/|www\.|淘|优惠券)/i
   const isClosingReply = (text) => {
     const body = String(text || '').replace(/\[[^\]\n]{1,20}\]/gu, '').trim()
@@ -2270,11 +2272,8 @@ const pondAccount = async () => {
     if (!core) return false
     if (GUARD_JUNK.test(core)) return false
     if (GUARD_AD.test(t)) return false
-    const han = (core.match(/[\u4e00-\u9fa5]/g) || []).length
-    const len = core.length
-    if (/[?？]/.test(t)) return len >= 3                       // 提问：短也算
-    if (han >= 6 || len >= 8) return true                      // 有话说
-    return /(吗|呢|么|怎么|如何|为什么|求|请问|能不能|有没有|多少|哪个)/.test(t)
+    const words = t.replace(/\[[^\]\r\n]{1,20}\]/gu, '').replace(/[^\p{L}\p{N}]/gu, '')
+    return !!words && !GUARD_JUNK.test(words)
   }
 
   const readGuard = () => {

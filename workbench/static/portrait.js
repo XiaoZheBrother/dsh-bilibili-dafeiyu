@@ -18,6 +18,7 @@
    const source=state.sources[id];if(!source)continue;
    const d=make('details','portrait-source'),summary=make('summary','',source.path.split('/').at(-1)+' · 查看原文');
    d.append(summary,make('p','muted',(source.author?'记录署名：'+source.author+' · ':'')+source.timeLabel+' '+when(source.at)),make('p','portrait-path',source.path));
+   if(source.conversation){const c=source.conversation;d.append(make('p','portrait-path','主对话 '+c.sessionId+' · 消息 '+c.seq),make('blockquote','portrait-quote',c.quote))}
    const pre=make('pre','portrait-raw',source.body);d.append(pre,make('p','portrait-path','SHA256：'+source.hash));aside.append(d);
   }
   aside.append(make('h4','portrait-subheading','分开记，才不会混淆'),make('p','muted','她的自述、搭档反馈和系统推测分别保留。原文中的第一人称不作为自动归属依据。'),make('p','portrait-readonly','只读预览 · 不修改人设或记忆'));
@@ -63,6 +64,9 @@
   const chosen=state.entries.find(e=>e.id===selected);layout.append(detail(chosen));host.append(layout);
  }
  async function load(){if(loading)return;loading=true;error='';render();try{const response=await fetch('/api/portrait',{cache:'no-store'});if(!response.ok)throw Error();const next=await response.json();state=next;if(!selected)selected=state.entries.find(e=>e.category==='self'&&e.status==='recorded')?.id;else if(!state.entries.some(e=>e.id===selected))selected=null}catch{error='暂时无法读取画像。'+(state?'保留上次读取的记录，请稍后刷新。':'请稍后重试。')}finally{loading=false;render()}}
- window.feiyuPortrait={open(){if(!state)load();else render()}};
+ async function check(){if(document.hidden||host.hidden||loading)return;loading=true;try{const response=await fetch('/api/portrait',{cache:'no-store'});if(response.ok){const next=await response.json();if(JSON.stringify(next)!==JSON.stringify(state)){state=next;error='';render()}}}catch{}finally{loading=false}}
+ window.feiyuPortrait={open(){if(!state)load();else{render();check()}}};
+ setInterval(check,10000);
+ document.addEventListener('visibilitychange',check);
  document.querySelector('#refresh').addEventListener('click',()=>{if(!host.hidden)load()});
 })();

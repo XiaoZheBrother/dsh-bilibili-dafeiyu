@@ -60,6 +60,8 @@ def portrait_snapshot(home):
                 category = kind if author or path.name == 'self-analysis.txt' else 'unknown'
                 title = label if category != 'unknown' else '归属待确认'
                 sid, at = source(path, title, body, category, author, raw)
+                if isinstance(doc, dict) and isinstance(doc.get('conversation'), dict):
+                    sources[sid]['conversation'] = doc['conversation']
                 chunks = [(0, body)]
                 if pattern.startswith('self/'):
                     matches = list(re.finditer(r'(?m)^-\s+', body))

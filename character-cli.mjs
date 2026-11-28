@@ -8,7 +8,7 @@ const input=JSON.parse(readFileSync(0,'utf8'))
 const store=new CharacterStore(join(home,'feiyu-runtime'))
 try {
  let result
- if(input.action==='recall'){collectExperiences(store,home);result=await store.recallContext(input.query||'',input.subject||'')}
+ if(input.action==='recall'){collectExperiences(store,home);result=await store.recallContext(input.query||'',input.subject||'',input.scene||'chat',input.scope||'any')}
  else if(input.action==='save')result=store.save(input.kind,input.subject,input.payload)
  else if(input.action==='observe')result={id:store.append(input.event)}
  else throw Error('Unknown local action')
