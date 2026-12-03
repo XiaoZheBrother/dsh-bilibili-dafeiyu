@@ -149,6 +149,7 @@ export const Config = !z ? undefined : z.object({
    *  ⚠️ 范围一律在 clampPatch 里钳，schema 不写 .max()（老坑：schema 校验不过 = 整条插件不激活）。
    * ─────────────────────────────────────────────────────────────── */
   /** 守护总开关 */
+  guardCodex: z.boolean().default(false).extra('volatile', true),
   guardOn: z.boolean().default(false).extra('volatile', true),
   /** 白名单 UID（逗号/空格分隔）。留空 = 只认「要 @ 谁」那个 UID。
    *  ⭐ 2026-10-22 用户澄清：这条**只管别人视频下的 @**；大号自己视频的评论区不看白名单。 */
@@ -376,7 +377,7 @@ const pondAccount = async () => {
     noon: true, night: true, autoComment: false, circleMode: false, transcribe: false, asrModel: 'small',
     dmOn: false, dmMode: 'off', dmUid: 0,
     keywords: [], commentPerRound: 1, mentionName: '', mentionUid: 0, pythonPath: 'python', dshBin: '', headlessProfile: 'headless', dutyProvider: '', dutyModel: '', overlayMcp: true, reuseRoutes: true, workspace: '', reportLevel: 'full', replyToComments: false, replyPerRound: 1,
-    guardOn: false, guardWhitelist: '', guardOwnAll: true, guardDailyCap: 30, guardScope: 1, guardPerRound: 3, guardPollMinutes: 3, guardEmoji: true, guardTone: '',
+    guardCodex: false, guardOn: false, guardWhitelist: '', guardOwnAll: true, guardDailyCap: 30, guardScope: 1, guardPerRound: 3, guardPollMinutes: 3, guardEmoji: true, guardTone: '',
     likeOn: false, likePerRound: 1, likePerDay: 3, likeRule: 'standard', likeRuleExtra: '', favOn: false, favPerDay: 2,
   }
   const normalize = (src, base) => {
@@ -1497,7 +1498,7 @@ const pondAccount = async () => {
           + `🔴 铁律：没读过内容不许写那行；撤销只能撤自己点过的（撤销在面板里做，你同样没有这个工具）；撞风控就停，别连着试。\n`
         : '')
       /* ── 守护评论区：这一轮的待回复清单（宿主扫好、内联进来） ── */
-      + guardPromptPart()
+      // Only the dedicated guard round owns the pending queue.
       + `最后用一句话汇报你挑到了什么。现在几点了自己看一眼系统时间。`
   }
 
@@ -1543,22 +1544,6 @@ const pondAccount = async () => {
      *    模型走了它，赞真的点出去了，但 `like-log.jsonl` 一个字没写 ⇒ 面板显示「今天 0 / 3」、
      *    撤销也找不到记录（本轮报告里写着「✅ 赞 · BV…」，账上却是空的）。
      *    ⇒ 点赞/收藏只走宿主那两只带闸门和记账的 `bili_like` / `bili_fav`，MCP 侧保持不注册。 */
-    /* ⭐ 守护评论区（2026-10-22）：这一轮要「读内容 → 回一条」，所以三只都得给：
-     *    bili_guard_scan（宿主已经扫过、把待回复清单内联进提示词了，但允许它自己补扫一次）
-     *    bili_subtitle / bili_video_info（先看视频再说话，不许凭空编）
-     *    bili_reply（精确回到那条评论上）
-     *    取大号投稿用 bili_user_videos。 */
-    if (cfg.guardOn) {
-      list.push('bili_guard_scan', 'bili_user_videos')
-      /* 圈地模式下只有真的有待回复守护项时才放开这只工具；否则连名字都不给。
-         就算放开，MCP 侧仍会拦 rpid=0 的新楼。 */
-      let pending = false
-      try {
-        const q = readJson(guardQueueFile, {})
-        pending = Array.isArray(q?.items) && q.items.length > 0
-      } catch { pending = false }
-      if (!circleOnForWhitelist() || pending) list.push('bili_reply')
-    }
     return list
   }
 
@@ -1799,7 +1784,9 @@ const pondAccount = async () => {
       '',
     )
     // ⭐ 模型线路（设置页选的）。空 = 跟随宿主的默认模型；宿主也没有才跟随 headless 自己的默认模型。
-    let modelYml = modelOverrideYml()
+    const terra = why === 'guard' && cfg.guardCodex === true
+    if (terra) yml.push('- insert:', '    - id: guard-terra', '      name: ' + JSON.stringify(new URL('./lib/guard-terra.mjs', import.meta.url).href), '')
+    let modelYml = terra ? ['- id: agent-default-model','  config:', '    provider: guard-codex-terra', '    model: gpt-6.1-terra'] : modelOverrideYml()
     if (!modelYml.length) modelYml = hostDefaultModelYml()
     if (modelYml.length) yml.push(...modelYml, '')
     // ⭐ 把界面里在用的模型线路一起带过去（见上面 routeOverlayYml 的注释）
@@ -1821,6 +1808,9 @@ const pondAccount = async () => {
         `          FEIYU_RUNTIME_CLI: '${posix(join(pluginDir,'character-cli.mjs'))}'`,
         `          FEIYU_NODE: '${posix(process.execPath)}'`,
         `          DSH_HOME: '${posix(join(stateDir,'..'))}'`,
+        ...(terra ? [`          BILI_TERRA_MODULE: ${JSON.stringify(posix(join(pluginDir,'lib','guard-terra.mjs')))}`,
+          `          BILI_TERRA_HOST: ${JSON.stringify(posix(process.argv[1]))}`] : []),
+        `          BILI_GUARD_EXCLUSIVE: '${cfg.guardCodex === true ? '1' : '0'}'`,
         `          BILI_GUARD_ROUND: '${why === 'guard' ? '1' : '0'}'`,
         `          BILI_CIRCLE_MODE: '${cfg.circleMode ? '1' : '0'}'`,
         `          BILI_GUARD_LOG: '${posix(guardLogFile)}'`,
@@ -1967,6 +1957,7 @@ const pondAccount = async () => {
     const dsh = resolveDsh()
     const overlay = ensureOverlay(why)
     const args = [...dsh.args, '--profile', cfg.headlessProfile || 'headless']
+    if (!overlay && why === 'guard' && cfg.guardCodex === true) throw new Error('Terra 巡检配置生成失败')
     if (overlay) args.push('--patch', overlay)
     /* ⚠️ 顺序：`--patch` 必须在 `--json` 之前（2026-10-22 实测：`--json` 后面的 `--patch` 会被拒，
      *    报 `unknown option '--patch'`，整轮 3 秒就退）。
@@ -1990,7 +1981,8 @@ const pondAccount = async () => {
      *    会话是按 cwd 分桶的，跑在插件家里 ⇒ 会话落在 bili-duty 那个桶，不混进他的工作区列表。
      *    人设（AGENTS.md）仍由宿主从「工作区」读进来、内联进提示词，跟跑在哪无关。 */
     const cwd = stateDir
-    log(`开跑（${why === 'manual' ? '手动' : why === 'noon' ? '中午' : why === 'night' ? '夜间' : why}）· 模型 ${cfg.dutyProvider || '跟随默认'}/${cfg.dutyModel || '默认'} · 本轮上限 ${Number(cfg.perRoundMax) || 0} 条`)
+    log(`开跑（${why === 'manual' ? '手动' : why === 'noon' ? '中午' : why === 'night' ? '夜间' : why}）· 模型 ${why === 'guard' && cfg.guardCodex === true ? 'Codex/gpt-6.1-terra' : (cfg.dutyProvider || '跟随默认') + '/' + (cfg.dutyModel || '默认')} · 本轮上限 ${Number(cfg.perRoundMax) || 0} 条`)
+    const terraBatch = why === 'guard' && cfg.guardCodex === true ? (readJson(guardQueueFile, {}).items || []) : null
     const operation = character.begin('round:'+why)
     const child = spawn(dsh.command, args, {
       cwd,
@@ -2001,7 +1993,7 @@ const pondAccount = async () => {
       //    中文 / emoji 打进管道会炸（用户反馈过 UnicodeDecodeError），一律按 UTF-8 来
       // ⭐ ELECTRON_RUN_AS_NODE：**桌面版（Electron）里 spawn 出去的 node 必须带这个**，
       //    否则它当成"再开一个 Electron 应用"、什么都不干就以 0 退出（issue #5：0.17 秒、code 0、什么都没做）
-      env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
+      env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(why === 'guard' && cfg.guardCodex === true ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
     })
     // ⚠️ 2026-10-16 issue #1（用户 `miaoxingyunduo` 贴了崩溃日志）：`duty.log` 被别的进程占着时
     //    (`EBUSY`) `appendFileSync` 会抛异常 —— 而这里是 **stream 的 data 回调**，没人接
@@ -2051,6 +2043,19 @@ const pondAccount = async () => {
     const startedMs = Date.now()
     child.on('exit', (code) => {
       try { character.finish(operation,code===0?'done':'failed',{code}) } catch(e) { log('轮次状态待核实：'+e.message) }
+      if (terraBatch?.length) {
+        // Only actual failed Bilibili sends consume a delivery attempt. An
+        // unavailable model or an interrupted drafting pass has sent nothing.
+        const failures = new Set(readGuardLog(500)
+          .filter(e => e.type === 'reply' && e.ok === false && Number(e.ts) >= startedMs)
+          .map(e => String(e.rpid)))
+        const state = readGuard()
+        for (const {rpid} of terraBatch) {
+          const item = state.pending[String(rpid)]
+          if (item && failures.has(String(rpid))) item.n = (item.n || 0) + 1
+        }
+        if (failures.size) saveGuard(state)
+      }
       const tookSec = Math.round((Date.now() - startedMs) / 1000)
       dutyRun = null
       stubReportIfMissing(code)   // ⭐ 没写报告就补一份占位 —— 别让使用者什么都看不到
@@ -2063,7 +2068,7 @@ const pondAccount = async () => {
         .finally(() => { dutyFinalizing = false })
       /* ⭐ 守护：这一轮的待回复清单用完就删 —— 留着的话下一轮会把同一批再塞进提示词，
        *    模型就会重复回同一批人（seen 表只挡"再扫出来"，挡不住"清单还在"） */
-      try { rmSync(guardQueueFile, { force: true }) } catch { /* 删不掉也不影响这一轮 */ }
+      if (why === "guard") try { rmSync(guardQueueFile, { force: true }) } catch { /* 删不掉也不影响这一轮 */ }
       rotateLogIfBig()            // ⭐ 日志别无声地长（三天 797KB ⇒ 一年约 100MB）
       /* ⭐ 结束事件带上"用时 + 挑中数 + 失败分类" —— 界面上直接能给一句人话，
        *    不用使用者自己去 duty.log 里翻。 */
@@ -2118,7 +2123,7 @@ const pondAccount = async () => {
     if(dutyRun||dutyFinalizing)return {started:false,busy:true,error:'上一轮尚未完成'}
     if(hasUnresolvedRound(character.db))return {started:false,busy:true,error:'上次宿主中断，旧轮次结果未核实；先确认旧进程已退出，禁止自动重跑'}
     try {
-      const chk = await checkDutyModel()
+      const chk = why === 'guard' && cfg.guardCodex === true ? {ok:true} : await checkDutyModel()
       if (!chk.ok) {
         log(`这一轮没跑：${chk.error}`)
         return { started: false, why, error: chk.error, known: chk.known || [] }
@@ -3629,13 +3634,14 @@ const pondAccount = async () => {
         'minDurationMin', 'maxDurationMin', 'preferSubtitle', 'subtitleProbeMax',
         'keywords', 'pythonPath', 'dshBin', 'headlessProfile', 'dutyProvider', 'dutyModel', 'workspace', 'reportLevel', 'replyToComments', 'replyPerRound',
         // 2026-10-22 守护评论区（骑士团）
-        'guardOn', 'guardWhitelist', 'guardOwnAll', 'guardDailyCap', 'guardScope', 'guardPerRound', 'guardPollMinutes', 'guardEmoji', 'guardTone',
+        'guardCodex', 'guardOn', 'guardWhitelist', 'guardOwnAll', 'guardDailyCap', 'guardScope', 'guardPerRound', 'guardPollMinutes', 'guardEmoji', 'guardTone',
         // 2026-10-25 点赞与收藏
         'likeOn', 'likePerRound', 'likePerDay', 'likeRule', 'likeRuleExtra', 'favOn', 'favPerDay']) {
         if (k in body) patch[k] = body[k]
       }
       // ⭐ 范围钳制 + 两份都写（config.json / DSH 原生设置页），统一走 persistCfg —— 见文件上方
       // ⭐ 私信字段的合法值（2026-10-17 摘 PR #9；其余范围钳制统一在 persistCfg 里）
+      if ('guardCodex' in patch && typeof patch.guardCodex !== 'boolean') return sendJson(res,400,{ok:false,error:'巡检模型开关须为布尔值'})
       if ('dmOn' in patch) patch.dmOn = Boolean(patch.dmOn)
       if ('dmMode' in patch) patch.dmMode = ['off', 'only', 'both'].includes(String(patch.dmMode)) ? String(patch.dmMode) : 'off'
       if ('dmUid' in patch) patch.dmUid = Math.max(0, Math.min(Number(patch.dmUid) || 0, Number.MAX_SAFE_INTEGER))

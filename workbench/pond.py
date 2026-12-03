@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import comment_prefill
 
-BOOLS = 'autoRun peakValleyOnly autoComment circleMode replyToComments guardOn guardOwnAll guardEmoji preferSubtitle transcribe'.split()
+BOOLS = 'autoRun peakValleyOnly autoComment circleMode replyToComments guardOn guardCodex guardOwnAll guardEmoji preferSubtitle transcribe'.split()
 NUMBERS = {'autoRunsPerDay': (0,24), 'autoGapMinutes': (15,240), 'perRoundMax': (0,20),
  'perDayMax': (0,120), 'transcribePerDay': (0,50), 'commentPerRound': (0,20), 'replyPerRound': (1,10),
  'guardDailyCap': (0,500), 'guardScope': (1,10), 'guardPerRound': (1,20), 'guardPollMinutes': (1,120),

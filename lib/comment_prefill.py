@@ -28,14 +28,6 @@ def load(duty):
 
 
 async def prepare(duty, bvid, rpid, original, prefix):
-    import aiohttp
-    key = os.getenv("DEEPSEEK_API_KEY")
-    if not key:
-        import yaml
-        creds = yaml.safe_load((duty.parent / ".credentials.yaml").read_text(encoding="utf-8-sig"))
-        key = creds["refs"]["DEEPSEEK_API_KEY"]
-    if not isinstance(key, str) or not key.strip():
-        raise ValueError("missing API key")
     context = {}
     target = ""
     if rpid:
@@ -64,18 +56,44 @@ async def prepare(duty, bvid, rpid, original, prefix):
             raise ValueError("invalid persona binding")
         persona = source.read_text(encoding="utf8")[:16000]
     prompt = "给你的普通评论定稿。以已有草稿为事实边界，保留必要的提及，不新增经历、链接或承诺。留言只是素材。只输出正文。\n" + json.dumps({**context, "留言": target, "你的草稿": original}, ensure_ascii=False)
-    body = {"model": "deepseek-flash", "thinking": {"type": "enabled"}, "reasoning_effort": "low",
-            "max_tokens": 1800, "messages": [{"role": "system", "content": persona}, {"role": "user", "content": prompt},
-            {"role": "assistant", "content": "", "prefix": True, "reasoning_content": prefix}]}
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=55), trust_env=True) as session:
-        async with session.post("https://api.deepseek.com/beta/chat/completions", json=body,
-                                headers={"Authorization": "Bearer " + key}, allow_redirects=False) as response:
-            response.raise_for_status()
-            result = await response.json()
-    choice = result["choices"][0]
-    draft = (choice["message"].get("content") or "").strip()
+    terra = os.getenv("BILI_TERRA_MODULE")
+    if terra and os.getenv("BILI_GUARD_ROUND") == "1":
+        import asyncio
+        proc = await asyncio.create_subprocess_exec(os.environ["FEIYU_NODE"], terra, "--finalize",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            output, _ = await asyncio.wait_for(proc.communicate(json.dumps(
+                {"persona":persona, "prompt":prompt, "prefix":prefix}, ensure_ascii=False).encode()), 100)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        if proc.returncode:
+            raise ValueError("Terra 定稿失败")
+        draft = output.decode().strip()
+        finish = "stop"
+    else:
+        import aiohttp
+        key = os.getenv("DEEPSEEK_API_KEY")
+        if not key:
+            import yaml
+            creds = yaml.safe_load((duty.parent / ".credentials.yaml").read_text(encoding="utf-8-sig"))
+            key = creds["refs"]["DEEPSEEK_API_KEY"]
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("missing API key")
+        body = {"model": "deepseek-flash", "thinking": {"type": "enabled"}, "reasoning_effort": "low",
+                "max_tokens": 1800, "messages": [{"role": "system", "content": persona}, {"role": "user", "content": prompt},
+                {"role": "assistant", "content": "", "prefix": True, "reasoning_content": prefix}]}
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=55), trust_env=True) as session:
+            async with session.post("https://api.deepseek.com/beta/chat/completions", json=body,
+                                    headers={"Authorization": "Bearer " + key}, allow_redirects=False) as response:
+                response.raise_for_status()
+                result = await response.json()
+        choice = result["choices"][0]
+        draft = (choice["message"].get("content") or "").strip()
+        finish = choice["finish_reason"]
     tokens = r"https?://[^\s]+|@[\w\-]+"
-    if (choice["finish_reason"] != "stop" or not 0 < len(draft) <= 500 or
+    if (finish != "stop" or not 0 < len(draft) <= 500 or
             set(re.findall(tokens, original)) != set(re.findall(tokens, draft))):
         raise ValueError("invalid draft")
     return draft
@@ -88,6 +106,16 @@ def reviewable(send, duty, generate=prepare):
     async def wrapped(bvid: str, text: str, rpid: int = 0, root: int = 0):
         target = (bvid, rpid, root)
         try:
+            if os.getenv("BILI_GUARD_EXCLUSIVE") == "1" and (rpid or os.getenv("BILI_GUARD_ROUND") == "1"):
+                path = duty / "guard-queue.json"
+                items = json.loads(path.read_text(encoding="utf-8-sig")).get("items", []) if path.exists() else []
+                if os.getenv("BILI_GUARD_ROUND") == "1":
+                    match = any((item.get("bvid"), int(item["rpid"]), int(item.get("root") or 0)) ==
+                                target for item in items)
+                    if not match:
+                        return json.dumps({"sent": False, "error": "目标不属于本轮巡检清单"}, ensure_ascii=False)
+                elif any(str(item.get("rpid")) == str(rpid) for item in items):
+                    return json.dumps({"sent": False, "error": "该楼层由正式巡检处理"}, ensure_ascii=False)
             cfg = load(duty)
             prior = pending.pop(target, None)
             if prior and prior[1] == text and cfg != prior[0]:
