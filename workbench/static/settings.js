@@ -28,13 +28,19 @@
  const message=t=>q('#settings-message').textContent=t;
  async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||''};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
  const dy=q('#douyin-channel'), result=q('#dy-result'), qr=q('#dy-qr');
+ let expiryTimer;
+ function clearQr(){clearTimeout(expiryTimer);qr.hidden=true;qr.removeAttribute('src')}
  dy.onclick=async e=>{
   const op=e.target.dataset.dy;if(!op||dy.dataset.busy)return;
-  dy.dataset.busy='1';result.textContent='正在读取…';
+  dy.dataset.busy='1';if(op==='login')clearQr();result.textContent=op==='login'?'正在获取新二维码…':'正在读取…';
   try{
    if(!current)throw new Error('请先读取工作台设置');
    const value=await request('/api/douyin',{op,id:q('#dy-id').value.trim(),query:q('#dy-query').value.trim()});
-   qr.hidden=!value.qr;if(value.qr)qr.src=value.qr;else qr.removeAttribute('src');
+   if(value.qr){
+    clearQr();qr.src=value.qr;qr.hidden=false;
+    const until=Date.parse(value.expiresAt);
+    if(Number.isFinite(until))expiryTimer=setTimeout(()=>{clearQr();result.textContent='二维码已过期，点「抖音扫码登录」获取新码。'},Math.max(0,until-Date.now()));
+   }else if(value.connected||op!=='complete')clearQr();
    result.replaceChildren();
    if(value.items){for(const row of value.items){const p=document.createElement('p');p.textContent=row.title||row.text||row.id;
     if(row.url){const a=document.createElement('a');a.href=row.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=' 查看原作品';p.append(a)}

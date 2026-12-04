@@ -101,12 +101,18 @@ class Douyin:
             return {'items':[{'source':r['source'],'text':str(r.get('excerpt',r.get('body','')))[:500]} for r in rows[:10]]}
         with self.lock:
             if op in ('login','complete'):
-                data=self.run('auth','login','--begin' if op=='login' else '--complete')
+                if op == 'login':
+                    status = self.run('auth','status')
+                    if status.get('logged_in') and status.get('open_id') and not status.get('token_expired') and not status.get('reauthorization_required'):
+                        return {'connected': True}
+                    data = self.run('auth','login','--begin','--force')
+                else:
+                    data = self.run('auth','login','--complete')
                 if data.get('status')=='pending' and data.get('qr_image_path'):
                     path=Path(data['qr_image_path']).resolve()
                     if path.parent!=Path(tempfile.gettempdir()).resolve() or not re.fullmatch(r'douyin-login-[\w-]+\.png',path.name) or path.stat().st_size>500000:
                         raise PondError(502,'无法读取本次登录二维码')
-                    return {'qr':'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode(),'connected':False}
+                    return {'qr':'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode(),'expiresAt':data.get('expires_at'),'connected':False}
                 return {'connected':bool(self.account())}
             scope={'works':'user.video.list.info','favorites':'user.video.engagement.records','text':'user.video.engagement.records'}.get(op)
             account=self.account(scope)

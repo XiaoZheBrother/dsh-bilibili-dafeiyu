@@ -38,3 +38,15 @@ class SharedChannelTest(unittest.TestCase):
             self.assertTrue(channel.account('user.video.engagement.records'))
             with self.assertRaises(PondError):
                 channel.account('user.video.list.info')
+
+    def test_login_click_reissues_but_completion_never_reissues(self):
+        channel=Douyin(Path.cwd())
+        with patch.object(channel,'run',side_effect=[{'logged_in':False},{'status':'pending'},{}]) as run:
+            channel.request({'op':'login'})
+            self.assertEqual(run.call_args_list[1].args,('auth','login','--begin','--force'))
+        with patch.object(channel,'run',side_effect=[{'status':'success'},{'logged_in':True,'open_id':'x'}]) as run:
+            self.assertTrue(channel.request({'op':'complete'})['connected'])
+            self.assertEqual(run.call_args_list[0].args,('auth','login','--complete'))
+        with patch.object(channel,'run',return_value={'logged_in':True,'open_id':'x'}) as run:
+            self.assertTrue(channel.request({'op':'login'})['connected'])
+            run.assert_called_once_with('auth','status')
