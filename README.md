@@ -8,6 +8,10 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 [Agent 快速接入 / Agent quickstart](docs/agent-guide.md) · [文档索引 / llms.txt](llms.txt) · [发行版本 / Releases](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases)
 
+## 本版更新 · v0.3.5
+
+投稿支持定时发布。自动值班与评论巡检可以切换到 Terra；角色复核自己的草稿后确认发送，巡检用 B 站返回的楼层回执判断是否已回复，覆盖自己稿件下的短评和楼中楼追问。表达学习保留原视频或评论楼层来源，按角色区分自身偏好和搭档反馈。
+
 ## 什么时候选这个插件？ / Choose a plugin
 
 | 你的任务 / Task | 选择的插件 / Plugin |

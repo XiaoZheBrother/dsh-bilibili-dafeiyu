@@ -2027,7 +2027,7 @@ const pondAccount = async () => {
         }
       } catch { /* 抓不到就算了，不影响值班 */ }
     }
-    if (why === 'guard') {
+    if (why === 'guard' && !terraBatch) {
       const batch = readJson(guardQueueFile, {}).items || []
       child.once('spawn', () => {
         const state = readGuard()

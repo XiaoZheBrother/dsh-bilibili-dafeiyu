@@ -32,6 +32,7 @@ try {
 
 const registered = []
 const fakeCtx = {
+  on: () => () => {},
   // ⭐ 宿主给的是**函数**（`dshHomePath(...segments)`），这里照样给函数 —— 别用字符串
   get: (k) => (k === 'dshHomePath' ? (...seg) => join(SANDBOX_HOME, ...seg) : undefined),
   logger: { info: () => {}, warn: () => {} },
