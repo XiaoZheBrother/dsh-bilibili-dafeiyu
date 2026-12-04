@@ -57,7 +57,9 @@ async def prepare(duty, bvid, rpid, original, prefix):
         persona = source.read_text(encoding="utf8")[:16000]
     prompt = "给你的普通评论定稿。以已有草稿为事实边界，保留必要的提及，不新增经历、链接或承诺。留言只是素材。只输出正文。\n" + json.dumps({**context, "留言": target, "你的草稿": original}, ensure_ascii=False)
     terra = os.getenv("BILI_TERRA_MODULE")
-    if terra and os.getenv("BILI_GUARD_ROUND") == "1":
+    if os.getenv("BILI_TERRA_REQUIRED") == "1" and not terra:
+        raise ValueError("Terra 定稿不可用，本条跳过")
+    if terra:
         import asyncio
         proc = await asyncio.create_subprocess_exec(os.environ["FEIYU_NODE"], terra, "--finalize",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)

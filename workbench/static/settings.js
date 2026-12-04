@@ -9,7 +9,7 @@
  ['评论与互动',[
  ['autoComment','允许普通评论','bool'],['circleMode','仅在 UP 主明确邀请时参与（与普通评论互斥）','bool'],['commentPerRound','每轮评论上限','number',0,20],['replyToComments','允许浏览轮回复楼中楼','bool'],['replyPerRound','每轮楼中楼回复上限','number',1,10]]],
  ['评论区守护',[
- ['guardOn','守护评论区','bool'],['guardCodex','评论巡检使用 Codex Terra（关闭使用 DSH 默认线路，下轮生效）','bool'],['guardOwnAll','自己视频下无需 @ 也回复','bool'],['guardScope','守护最近几条视频','number',1,10],['guardDailyCap','守护每天回复上限（仍受总发送硬上限约束）','number',0,500],['guardPerRound','守护每轮回复上限','number',1,20],['guardPollMinutes','扫描间隔（分钟）','number',1,120],['guardWhitelist','普通守护 @ 通知名单 UID','text'],['guardEmoji','允许回复使用表情','bool'],['guardTone','守护表达补充','text']]],
+ ['guardOn','守护评论区','bool'],['guardCodex','评论巡检与自动值班使用 Codex Terra（失败跳过；关闭后使用 DSH 线路，下轮生效）','bool'],['guardOwnAll','自己视频下无需 @ 也回复','bool'],['guardScope','守护最近几条视频','number',1,10],['guardDailyCap','守护每天回复上限（仍受总发送硬上限约束）','number',0,500],['guardPerRound','守护每轮回复上限','number',1,20],['guardPollMinutes','扫描间隔（分钟）','number',1,120],['guardWhitelist','普通守护 @ 通知名单 UID','text'],['guardEmoji','允许回复使用表情','bool'],['guardTone','守护表达补充','text']]],
  ['高级设置',[
  ['dutyProvider','模型线路 ID（留空跟随宿主）','text'],['dutyModel','模型名称（留空跟随默认）','text'],['preferSubtitle','字幕优先','bool'],['subtitleProbeMax','每轮最多查几条字幕','number',1,10],['transcribe','允许本地转写','bool'],['transcribePerDay','每日最多转写次数','number',0,50],['asrModel','本地转写模型','text']]]
  ];

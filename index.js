@@ -1759,6 +1759,7 @@ const pondAccount = async () => {
     }
   }
 
+  const useTerra = why => cfg.guardCodex === true && (why === 'guard' || why.startsWith('auto:'))
   const ensureOverlay = (why = 'window') => {
     const file = join(stateDir, 'headless-overlay.yml')
     const script = join(stateDir, 'mcp_server.py')
@@ -1784,7 +1785,7 @@ const pondAccount = async () => {
       '',
     )
     // ⭐ 模型线路（设置页选的）。空 = 跟随宿主的默认模型；宿主也没有才跟随 headless 自己的默认模型。
-    const terra = why === 'guard' && cfg.guardCodex === true
+    const terra = useTerra(why)
     if (terra) yml.push('- insert:', '    - id: guard-terra', '      name: ' + JSON.stringify(new URL('./lib/guard-terra.mjs', import.meta.url).href), '')
     let modelYml = terra ? ['- id: agent-default-model','  config:', '    provider: guard-codex-terra', '    model: gpt-6.1-terra'] : modelOverrideYml()
     if (!modelYml.length) modelYml = hostDefaultModelYml()
@@ -1808,7 +1809,7 @@ const pondAccount = async () => {
         `          FEIYU_RUNTIME_CLI: '${posix(join(pluginDir,'character-cli.mjs'))}'`,
         `          FEIYU_NODE: '${posix(process.execPath)}'`,
         `          DSH_HOME: '${posix(join(stateDir,'..'))}'`,
-        ...(terra ? [`          BILI_TERRA_MODULE: ${JSON.stringify(posix(join(pluginDir,'lib','guard-terra.mjs')))}`,
+        ...(terra ? ["          BILI_TERRA_REQUIRED: '1'", `          BILI_TERRA_MODULE: ${JSON.stringify(posix(join(pluginDir,'lib','guard-terra.mjs')))}`,
           `          BILI_TERRA_HOST: ${JSON.stringify(posix(process.argv[1]))}`] : []),
         `          BILI_GUARD_EXCLUSIVE: '${cfg.guardCodex === true ? '1' : '0'}'`,
         `          BILI_GUARD_ROUND: '${why === 'guard' ? '1' : '0'}'`,
@@ -1957,7 +1958,7 @@ const pondAccount = async () => {
     const dsh = resolveDsh()
     const overlay = ensureOverlay(why)
     const args = [...dsh.args, '--profile', cfg.headlessProfile || 'headless']
-    if (!overlay && why === 'guard' && cfg.guardCodex === true) throw new Error('Terra 巡检配置生成失败')
+    if (!overlay && useTerra(why)) throw new Error('Terra 自动任务配置生成失败，已跳过')
     if (overlay) args.push('--patch', overlay)
     /* ⚠️ 顺序：`--patch` 必须在 `--json` 之前（2026-10-22 实测：`--json` 后面的 `--patch` 会被拒，
      *    报 `unknown option '--patch'`，整轮 3 秒就退）。
@@ -1981,7 +1982,7 @@ const pondAccount = async () => {
      *    会话是按 cwd 分桶的，跑在插件家里 ⇒ 会话落在 bili-duty 那个桶，不混进他的工作区列表。
      *    人设（AGENTS.md）仍由宿主从「工作区」读进来、内联进提示词，跟跑在哪无关。 */
     const cwd = stateDir
-    log(`开跑（${why === 'manual' ? '手动' : why === 'noon' ? '中午' : why === 'night' ? '夜间' : why}）· 模型 ${why === 'guard' && cfg.guardCodex === true ? 'Codex/gpt-6.1-terra' : (cfg.dutyProvider || '跟随默认') + '/' + (cfg.dutyModel || '默认')} · 本轮上限 ${Number(cfg.perRoundMax) || 0} 条`)
+    log(`开跑（${why === 'manual' ? '手动' : why === 'noon' ? '中午' : why === 'night' ? '夜间' : why}）· 模型 ${useTerra(why) ? 'Codex/gpt-6.1-terra' : (cfg.dutyProvider || '跟随默认') + '/' + (cfg.dutyModel || '默认')} · 本轮上限 ${Number(cfg.perRoundMax) || 0} 条`)
     const terraBatch = why === 'guard' && cfg.guardCodex === true ? (readJson(guardQueueFile, {}).items || []) : null
     const operation = character.begin('round:'+why)
     const child = spawn(dsh.command, args, {
@@ -1993,7 +1994,7 @@ const pondAccount = async () => {
       //    中文 / emoji 打进管道会炸（用户反馈过 UnicodeDecodeError），一律按 UTF-8 来
       // ⭐ ELECTRON_RUN_AS_NODE：**桌面版（Electron）里 spawn 出去的 node 必须带这个**，
       //    否则它当成"再开一个 Electron 应用"、什么都不干就以 0 退出（issue #5：0.17 秒、code 0、什么都没做）
-      env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(why === 'guard' && cfg.guardCodex === true ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
+      env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(useTerra(why) ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
     })
     // ⚠️ 2026-10-16 issue #1（用户 `miaoxingyunduo` 贴了崩溃日志）：`duty.log` 被别的进程占着时
     //    (`EBUSY`) `appendFileSync` 会抛异常 —— 而这里是 **stream 的 data 回调**，没人接
@@ -2004,7 +2005,7 @@ const pondAccount = async () => {
      *    写不进去就丢：这里是 stream 回调，抛一次就把整个宿主带走。 */
     try { writeFileSync(runLogFile, '', 'utf8') } catch { /* 清不掉也无所谓，继续追加 */ }
     let pickBuf = ''   // stdout 是按块来的，事件行可能被切断 ⇒ 先攒着，按 \n 切
-    const roundUsage = { in: 0, cache: 0, out: 0, steps: 0 }
+    const roundUsage = { provider:useTerra(why)?'guard-codex-terra':cfg.dutyProvider||null, model:useTerra(why)?'gpt-6.1-terra':cfg.dutyModel||null, why, in: 0, cache: 0, out: 0, steps: 0 }
     const pick = (buf) => {
       const s = String(buf)
       try { appendFileSync(runLogFile, s, 'utf8') } catch { /* 绝不能抛 */ }
@@ -2123,7 +2124,7 @@ const pondAccount = async () => {
     if(dutyRun||dutyFinalizing)return {started:false,busy:true,error:'上一轮尚未完成'}
     if(hasUnresolvedRound(character.db))return {started:false,busy:true,error:'上次宿主中断，旧轮次结果未核实；先确认旧进程已退出，禁止自动重跑'}
     try {
-      const chk = why === 'guard' && cfg.guardCodex === true ? {ok:true} : await checkDutyModel()
+      const chk = useTerra(why) ? {ok:true} : await checkDutyModel()
       if (!chk.ok) {
         log(`这一轮没跑：${chk.error}`)
         return { started: false, why, error: chk.error, known: chk.known || [] }
@@ -2745,7 +2746,7 @@ const pondAccount = async () => {
     const total = (u.in || 0) + (u.cache || 0) + (u.out || 0)
     if (total <= 0) return
     try {
-      appendFileSync(usageLogFile, JSON.stringify({ at: new Date().toISOString(), day: dayKey(), in: u.in | 0, cache: u.cache | 0, out: u.out | 0, steps: u.steps | 0 }) + '\n', 'utf8')
+      appendFileSync(usageLogFile, JSON.stringify({ at: new Date().toISOString(), day: dayKey(), provider:u.provider, model:u.model, why:u.why, in: u.in | 0, cache: u.cache | 0, out: u.out | 0, steps: u.steps | 0 }) + '\n', 'utf8')
     } catch { /* 记账失败绝不能影响值班 */ }
   }
   const readUsageToday = () => {

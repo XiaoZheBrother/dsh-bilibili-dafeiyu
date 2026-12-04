@@ -25,3 +25,10 @@ class GuardRoutes(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, {"BILI_GUARD_EXCLUSIVE":"1","BILI_GUARD_ROUND":"0"}):
                 self.assertFalse(json.loads(await reply("BVx","文本",20,10))["sent"])
             send.assert_awaited_once_with(bvid="BVx",text="定稿",rpid=20,root=10)
+
+    async def test_terra_required_without_module_skips_before_provider(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "BILI_TERRA_REQUIRED":"1", "BILI_TERRA_MODULE":"", "BILI_GUARD_ROUND":"0",
+        }):
+            with self.assertRaisesRegex(ValueError, "Terra"):
+                await comment_prefill.prepare(Path(tmp), "BVx", 42, "草稿", "表达前缀")
