@@ -1118,20 +1118,31 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0) -> str:
                 credential=cred,
             )
 
-        # ⭐ 把回执里的 rpid 带回去：判重表要靠它记「我们发过哪条」，宿主的评论复核
-        #    （lib/verify.mjs）也要拿它去 B站 查公开可见性。只回 success 的话那条链是断的。
-        #（2026-10-16 审查修：原实现把上面的 result 丢掉了）
+        ids = [result[k] for k in ("rpid", "rpid_str") if isinstance(result, dict) and k in result]
+        valid = (bool(ids) and all(re.fullmatch(r"[1-9][0-9]*", str(i)) for i in ids)
+                 and len({str(i) for i in ids}) == 1 and str(ids[0]) not in {str(rpid), str(root)}
+                 and all(str(result.get(k)) == str(expected) for k, expected in
+                         (("root", root or rpid), ("parent", rpid))))
+        if not valid:
+            feiyu_receipt(gate_db, gate_target, 'unconfirmed', json.dumps(result, ensure_ascii=False))
+            _guard_log({"type": "reply", "ok": False, "bvid": bvid, "rpid": rpid,
+                        "error": "receipt_unconfirmed"})
+            if rpid and os.getenv("BILI_GUARD_ROUND") == "1":
+                from comment_prefill import hold_target
+                hold_target(gate_db.parent, rpid, "receipt_unconfirmed")
+            return json.dumps({"success": False, "sent": None, "status": "receipt_unconfirmed"})
         feiyu_receipt(gate_db, gate_target, 'sent', json.dumps(result, ensure_ascii=False))
-        out = {"success": True, "message": "评论发送成功"}
-        if isinstance(result, dict):
-            for key in ("rpid", "rpid_str", "root", "parent"):
-                val = result.get(key)
-                if isinstance(val, (int, str)) and str(val).strip() and str(val) != "0":
-                    out[key] = val
+        out = {"success": True, "message": "评论发送成功", "rpid": ids[0],
+               "root": result["root"], "parent": result["parent"]}
+        if "rpid_str" in result:
+            out["rpid_str"] = result["rpid_str"]
         _guard_log({"type": "reply", "ok": True, "bvid": bvid, "rpid": rpid,
                     "new_rpid": out.get("rpid"), "text": text})
         return json.dumps(out, ensure_ascii=False)
     except Exception as e:
+        if rpid and os.getenv("BILI_GUARD_ROUND") == "1":
+            from comment_prefill import hold_target
+            hold_target(gate_db.parent, rpid, "send_result_unknown")
         _guard_log({"type": "reply", "ok": False, "bvid": bvid, "rpid": rpid,
                     "text": text, "error": str(e)})
         return json.dumps({"success": False, "error": str(e)}, ensure_ascii=False)

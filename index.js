@@ -1,4 +1,4 @@
-import { reservedReplies, guardSendReady, hasUnresolvedRound } from './lib/guard-recovery.mjs'
+import { guardSendReady, hasUnresolvedRound } from './lib/guard-recovery.mjs'
 import { installMemoryContext } from './lib/memory-context.mjs'
 import { PEAK_DEFAULTS, validatePeakConfig, peakSchedule } from './lib/peak-schedule.mjs'
 import { GrowthBridge } from './lib/growth-bridge.mjs'
@@ -25,6 +25,7 @@ import { installChatPortrait } from './lib/chat-portrait.mjs'
  * 这样凭证 `bili_credential.json` 落在家里而不是插件包里）/ `duty.md` / `out/` / `duty.log`。
  * ============================================================================
  */
+import { replyLedger } from './lib/guard-reply-ledger.mjs'
 import { selectGuardVideos } from './lib/feiyu-guard-rotation.mjs'
 import { loadHostDeps } from './lib/hostdeps.mjs'
 
@@ -2327,6 +2328,7 @@ const pondAccount = async () => {
     const todaySet = new Set()
     for (const e of readGuardLog(500)) {
       if (e?.type !== 'reply' || e.ok !== true) continue
+      if (!/^[1-9]\d*$/.test(String(e.new_rpid)) || String(e.new_rpid) === String(e.rpid)) continue
       const r = String(e.rpid || '')
       if (!r) continue
       all.add(r)
@@ -2432,8 +2434,11 @@ const pondAccount = async () => {
     /* ⭐ 对账（2026-10-22 用户实测抓到的坑）：上一轮**派出去**的，只有真的在守护记录里
      *    出现 `reply ok:true` 才算回过；没发出去的下轮接着回，不能因为「派过」就当成回过。
      *    以前派发即记 seen + 水位同时推进 ⇒ 值班一挂，那几条就永远丢了。 */
-    const accounted = reservedReplies(join(stateDir, 'feiyu-sends.sqlite3'))
+    const ledger = replyLedger(join(stateDir, 'feiyu-sends.sqlite3'))
     const answered = guardAnswered()
+    for (const [id, state] of ledger) {
+      if (state === 'unconfirmed' && !answered.all.has(id)) delete st.seen[id]
+    }
     /* ⭐ 日额度用完就**根本别扫**（2026-10-22）：扫了也回不了，还白烧风控额度；
      *    更要紧的是水位会越过这一批（见 ⑤ 的 room===0 分支），明天补不回来。
      *    在这儿直接返回，水位原地不动，第二天接着从老水位扫。 */
@@ -2444,7 +2449,8 @@ const pondAccount = async () => {
       return { ok: true, skipped: 'daily-cap', queued: 0, items: [] }
     }
     for (const [rpid, p] of Object.entries(st.pending)) {
-      if (accounted.has(rpid) || answered.all.has(rpid)) { st.seen[rpid] = p.at; delete st.pending[rpid] }
+      if (answered.all.has(rpid) || ledger.get(rpid) === 'sent') { st.seen[rpid] = p.at; delete st.pending[rpid] }
+      else if (ledger.has(rpid)) delete st.pending[rpid]
     }
     /* ⭐ 旧版本（1.3.0 早期）「派发即记 seen」留下的账：seen 里有、但守护记录里没有 ok 回执的，
      *    说明当时根本没发出去 —— 把它们当成 pending 补回来（只回溯 2 天，别把陈年老账翻出来重发）。
@@ -2456,7 +2462,7 @@ const pondAccount = async () => {
     if (st.v < 2) {
       const legacyCut = Date.now() - 2 * 86_400_000
       for (const [rpid, iso] of Object.entries(st.seen)) {
-        if (accounted.has(rpid) || answered.all.has(rpid) || st.pending[rpid]) continue
+        if (ledger.has(rpid) || answered.all.has(rpid) || st.pending[rpid]) continue
         const t = Date.parse(String(iso))
         if (!(t >= legacyCut)) continue
         st.pending[rpid] = { at: String(iso), n: 1 }
@@ -2547,7 +2553,7 @@ const pondAccount = async () => {
       const invited = Number.isSafeInteger(since) && since > 0 && Number(it.at_time) >= since
       if (!g.whitelist.has(uid) && !invited) { skip.wl++; continue }
       if (g.selfUid && uid === g.selfUid) { skip.owner++; continue }
-      if (accounted.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
+      if (ledger.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
       seenRpid.add(rpid)
       fresh.push({
         kind: 'at', invited, uid, rpid,
@@ -2576,7 +2582,7 @@ const pondAccount = async () => {
         if (!c.followup && !worthReplying(c?.text)) { skip.junk++; continue }
       } else if (!g.whitelist.has(uid)) { skip.wl++; continue }
       if (g.selfUid && uid === g.selfUid) { skip.owner++; continue }
-      if (accounted.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
+      if (ledger.has(String(rpid)) || answered.all.has(String(rpid)) || st.seen[String(rpid)] || seenRpid.has(rpid)) { skip.seen++; continue }
       seenRpid.add(rpid)
       fresh.push({
         kind: c.followup ? 'followup' : 'comment', uid, rpid,
@@ -2602,6 +2608,10 @@ const pondAccount = async () => {
       const k = String(it?.rpid || '')
       if (it.invited && !(Number(g.external[String(it.uid)]) > 0 && it.ctime >= g.external[String(it.uid)])) continue
       if (!k || usedRpid.has(k)) continue
+      if (ledger.has(k) || (/^[1-9]\d*$/.test(k) && existsSync(join(stateDir, 'guard-holds', k)))) {
+        delete st.pending[k]
+        continue
+      }
       const p = st.pending[k]
       if (p && p.n >= MAX_TRY) { delete st.pending[k]; gaveUp++; continue }
       usedRpid.add(k)
