@@ -21,12 +21,28 @@
  function changes(tab){const patch={};if(!current)return patch;for(const [key,,type] of fields){const input=q('#settings-form').elements.namedItem(key);if(input&&(!tab||ownerOf(key)===tab)){const value=inputValue(input,key,type);if(JSON.stringify(value)!==JSON.stringify(current.config[key]))patch[key]=value}}return patch}
  function badges(){dirty=Object.keys(changes()).length>0;document.querySelectorAll('[data-settings-tab]').forEach(b=>{const tab=b.dataset.settingsTab;const changed=Object.keys(changes(tab)).length>0||(tab==='expression'&&prefillDirty)||(tab==='interaction'&&(mentionsDirty||window.feiyuMediaDirty?.()));b.classList.toggle('has-draft',changed);b.dataset.dirty=String(changed);b.title=changed?'有未保存修改':''})}
  window.feiyuSettingsBadges=badges;
- function show(tab=active){active=tab;for(const [id,owner] of [['login-start','account'],['account-status','account'],['policy-status','interaction'],['danmaku-form','interaction'],['mentions-form','interaction'],['prefill-form','expression']])q('#'+id).hidden=owner!==tab;document.querySelectorAll('#settings-form [data-owner]').forEach(e=>{e.hidden=e.dataset.owner!==tab;if(e.tagName==='FIELDSET')e.disabled=loading||e.hidden});q('#settings-form').hidden=!['automation','interaction','expression','advanced'].includes(tab);badges()}
+ function show(tab=active){active=tab;for(const [id,owner] of [['login-start','account'],['account-status','account'],['douyin-channel','account'],['policy-status','interaction'],['danmaku-form','interaction'],['mentions-form','interaction'],['prefill-form','expression']])q('#'+id).hidden=owner!==tab;document.querySelectorAll('#settings-form [data-owner]').forEach(e=>{e.hidden=e.dataset.owner!==tab;if(e.tagName==='FIELDSET')e.disabled=loading||e.hidden});q('#settings-form').hidden=!['automation','interaction','expression','advanced'].includes(tab);badges()}
  let current=null,dirty=false,loading=false,pending=null,uncertain=false;
  function setBusy(value){loading=value;q('#settings-page').querySelectorAll('fieldset,#settings-form button').forEach(e=>e.disabled=value||(e.tagName==='FIELDSET'&&e.hidden));q('#settings-reload').disabled=value;q('#login-start').disabled=value;}
  window.feiyuSettingsBusy=()=>loading;window.feiyuSettingsSetBusy=setBusy;
  const message=t=>q('#settings-message').textContent=t;
  async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||''};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
+ const dy=q('#douyin-channel'), result=q('#dy-result'), qr=q('#dy-qr');
+ dy.onclick=async e=>{
+  const op=e.target.dataset.dy;if(!op||dy.dataset.busy)return;
+  dy.dataset.busy='1';result.textContent='正在读取…';
+  try{
+   if(!current)throw new Error('请先读取工作台设置');
+   const value=await request('/api/douyin',{op,id:q('#dy-id').value.trim(),query:q('#dy-query').value.trim()});
+   qr.hidden=!value.qr;if(value.qr)qr.src=value.qr;else qr.removeAttribute('src');
+   result.replaceChildren();
+   if(value.items){for(const row of value.items){const p=document.createElement('p');p.textContent=row.title||row.text||row.id;
+    if(row.url){const a=document.createElement('a');a.href=row.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=' 查看原作品';p.append(a)}
+    else if(row.source)p.append(document.createTextNode(' · '+row.source));result.append(p)}
+    if(!value.items.length)result.textContent='没有找到记录。'}
+   else result.textContent=value.text||(value.connected?'抖音已连接':value.qr?'请用抖音扫码并确认授权':'尚未确认授权');
+  }catch(error){result.textContent=error.message}finally{delete dy.dataset.busy}
+ };
  function draw(){
   if(!prefillDirty){q('#prefill-enabled').checked=current.commentPrefill.enabled;q('#prefill-text').value=current.commentPrefill.prefix;}
   if(!mentionsDirty)q('#mentions-uids').value=current.externalMentions.uids.join('\n');

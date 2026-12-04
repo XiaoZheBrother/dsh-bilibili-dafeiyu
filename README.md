@@ -8,6 +8,12 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 [Agent 快速接入 / Agent quickstart](docs/agent-guide.md) · [文档索引 / llms.txt](llms.txt) · [发行版本 / Releases](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases)
 
+## 接入抖音渠道
+
+在「设置 → 账号」登录抖音，扫码后点「我已扫码」。需要先按[抖音开放平台的指南](https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md)安装官方 CLI。工作台使用当前 DSH_HOME 下独立的抖音配置目录。
+
+点击「同步我的作品」或「同步收藏」可读取最近 10 条，将作品编号、标题、来源链接和账号归属记进现有角色经历库。两边都能按关键词查到同一份记忆；收藏记录标注为收藏。输入作品编号可按需阅读作品文本。此入口由用户手动操作。普通账号可执行的操作以本机官方 CLI 版本为准。
+
 ## 本版更新 · v0.3.5
 
 投稿支持定时发布。自动值班与评论巡检可以切换到 Terra；角色复核自己的草稿后确认发送，巡检用 B 站返回的楼层回执判断是否已回复，覆盖自己稿件下的短评和楼中楼追问。表达学习保留原视频或评论楼层来源，按角色区分自身偏好和搭档反馈。

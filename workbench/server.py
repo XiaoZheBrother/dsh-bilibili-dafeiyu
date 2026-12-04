@@ -14,6 +14,7 @@ from interactions import read_interactions
 from proposals import Desk
 from portrait import portrait_snapshot
 from pond import Pond, PondError
+from douyin import Douyin
 import media_actions as media
 
 HERE = Path(__file__).resolve().parent
@@ -152,6 +153,7 @@ def read_snapshot(home):
 
 def handler_for(home,port,pond=None,read_only=False):
     pond=pond or Pond(home)
+    douyin=Douyin(home)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def respond(self,status,body,content_type='application/json; charset=utf-8'):
@@ -206,7 +208,7 @@ def handler_for(home,port,pond=None,read_only=False):
             if read_only:
                 return self.respond(403,b'{"error":"Preview is read-only"}')
             path=self.path
-            if path not in ('/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
+            if path not in ('/api/douyin','/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
                 return self.respond(405,b'{"error":"unsupported operation"}')
             if (self.headers.get('Host') not in (f'127.0.0.1:{port}',f'localhost:{port}')
                 or self.headers.get('Origin')!='http://'+self.headers.get('Host','')
@@ -223,7 +225,8 @@ def handler_for(home,port,pond=None,read_only=False):
                 self.body_consumed=True
                 try:body=json.loads(self.rfile.read(length))
                 except (ValueError,OSError):raise PondError(400,'请求不完整或格式错误')
-                if path=='/api/proposals':
+                if path=='/api/douyin':result=douyin.request(body)
+                elif path=='/api/proposals':
                     if not isinstance(body,dict):raise PondError(400,'提案格式错误')
                     try:Desk(home).decide(body);result={'ok':True}
                     except ValueError as e:raise PondError(409,str(e))
