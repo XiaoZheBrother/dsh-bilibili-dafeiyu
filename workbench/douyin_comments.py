@@ -104,11 +104,16 @@ class PageComments:
 
     def editor(self,row):
         # DOM lacks comment IDs. Refuse ambiguous author/text combinations within a thread.
-        text=self.page.locator('[class*="comment-main-"] > [class^="text-"]').filter(
-            has_text=re.compile("^"+re.escape(row["text"])+"$"))
-        candidates=text.locator("..")
+        candidates=self.page.locator('[class*="comment-main-"] > [class^="text-"]').filter(has_text=row["text"])
         matches=[]
-        for block in candidates.all():
+        for content in candidates.all():
+            value=content.evaluate("""e=>{
+                const copy=e.cloneNode(true)
+                copy.querySelector(':scope > [class*="reply-to-"]')?.remove()
+                return copy.textContent.trim()
+            }""")
+            if value!=row["text"]:continue
+            block=content.locator("..")
             name=block.locator(':scope > [class^="username-"]').evaluate(
                 "e=>Array.from(e.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()")
             if name==row["name"]:matches.append(block)
@@ -275,15 +280,13 @@ class CommentGuard:
                 button.click(timeout=5000)
             res=sent.value
         except PlaywrightTimeout:
+            res=None
+        data=res.json() if res and res.ok else {}
+        hit=extract(data.get("comment") or {},view.work)
+        if not (data.get("status_code")==0 and hit and hit["user"]==view.owner and hit["parent"]==row["id"] and hit["text"]==draft):
             view.open()
-            observed=view.mine(row)
-            if view.owner==cfg["owner"] and observed and observed["text"]==draft:
-                db.execute("UPDATE replies SET state='confirmed',receipt=? WHERE account=? AND work=? AND cid=?",(observed["id"],*key))
-            return
-        data=res.json()
-        comment=data.get("comment") or {}
-        hit=extract(comment,view.work)
-        if (res.ok and data.get("status_code")==0 and hit and hit["user"]==view.owner and hit["parent"]==row["id"] and hit["text"]==draft):
+            hit=view.mine(row) if view.owner==cfg["owner"] else None
+        if hit and hit["text"]==draft:
             db.execute("UPDATE replies SET state='confirmed',receipt=? WHERE account=? AND work=? AND cid=?",(hit["id"],*key))
 
     def draft(self,row,title,context):
