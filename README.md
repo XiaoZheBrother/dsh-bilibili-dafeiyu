@@ -14,6 +14,10 @@ A DeepSeek Harness (DSH) plugin for Bilibili and Douyin account workflows: video
 
 点击「同步我的作品」或「同步收藏」可读取最近 10 条，将作品编号、标题、来源链接和账号归属记进现有角色经历库。两边都能按关键词查到同一份记忆；收藏记录标注为收藏。输入作品编号可按需阅读作品文本。此入口由用户手动操作。普通账号可执行的操作以本机官方 CLI 版本为准。
 
+## v0.4.2 · B 站评论回复
+
+自己作品下的短评和楼中楼追问可连续回复；在其他视频下主动留言仍间隔五分钟。Terra 对未通过复核的草稿可以改写或明确跳过，改写后再次核对。只有收到与目标楼层匹配的发送回执，巡检才记为已回复。
+
 ## v0.4.1 · 抖音评论巡检
 
 巡检先定位原评论串，再核对目标楼层。同一观众在不同评论串留下相同文字也能分开处理。已有作者回复按回执跳过，纯表情直接略过，带表情的文字问题仍交给 Terra 判断。
@@ -108,12 +112,12 @@ A DeepSeek Harness (DSH) plugin for Bilibili and Douyin account workflows: video
 
 已在 Windows 的 DSH `web` profile 验证。以下命令使用 PowerShell，环境为 DeepSeek Harness 0.2.1-rc.5、Node.js 22.19+。基础工作台需要 Python 3.10+，使用投稿功能请用 **Python 3.11+** 启动工作台。
 
-**1. 安装插件。** 为角色指定独立的数据目录，从 [GitHub Release](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.4.1) 下载发行包。
+**1. 安装插件。** 为角色指定独立的数据目录，从 [GitHub Release](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.4.2) 下载发行包。
 
 ```powershell
 $env:DSH_HOME = Join-Path $env:USERPROFILE '.dsh-dafeiyu'
-$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.1.tgz'
-curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.1/dsh-bilibili-dafeiyu-0.4.1.tgz' -o $archive
+$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.2.tgz'
+curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.2/dsh-bilibili-dafeiyu-0.4.2.tgz' -o $archive
 dsh plugin --profile web add "$archive"
 $plugin = Join-Path $env:DSH_HOME 'profiles/web/node_modules/dsh-bilibili-dafeiyu'
 ```
