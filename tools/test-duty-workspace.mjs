@@ -35,13 +35,13 @@ ok(/args\.push\('--json'\)/.test(src), '要带 --json 才能从事件流里拿�
 const iPatch = src.indexOf("args.push('--patch', overlay)")
 const iJson = src.indexOf("args.push('--json')")
 ok(iPatch > 0 && iJson > iPatch, '--patch 必须排在 --json 前面（实测 --json 之后不认 --patch，整轮 3 秒就退）')
-ok(/守护评论区：替我回几条评论/.test(src) && /值班：刷一轮 B站/.test(src),
+ok(/守护评论区：以大肥鱼自己的身份参与互动/.test(src) && /值班：刷一轮 B站/.test(src),
   '提示词首行应是可读标题（会话列表里显示的就是它）')
 
 console.log('=== 文件出口（MCP 代写）===')
 ok(/BILI_DUTY_HOME: '\$\{posix\(stateDir\)\}'/.test(src), 'overlay 应把 BILI_DUTY_HOME 传给 MCP 子进程')
-ok(/'bili_report_save', 'bili_seen_read', 'bili_seen_append', 'bili_archive_append'/.test(src),
-  '值班轮白名单里要有这四只代写工具')
+ok(/'bili_report_save', 'bili_report_read', 'bili_seen_read', 'bili_seen_append', 'bili_archive_append'/.test(src),
+  '值班轮白名单里要有报告、回读、判重及归档工具')
 ok(/bili_report_save\(markdown\)/.test(src), '提示词应告诉模型用 bili_report_save 交报告')
 ok(/这一轮的工作目录就是插件数据目录/.test(src), '提示词应说明这一轮的工作目录就是插件家')
 ok(/bili_archive_append/.test(src) && /bili_seen_append\(lines\)/.test(src), '判重表与归档也要走工具')
@@ -59,7 +59,7 @@ ok(/@tool\(\)\r?\nasync def bili_report_save\(markdown: str\)/.test(py), 'bili_r
 ok(/@tool\(\)\r?\nasync def bili_seen_read\(limit_chars: int = 20000\)/.test(py), 'bili_seen_read 必须挂 @tool()')
 ok(/@tool\(\)\r?\nasync def bili_seen_append\(lines: str\)/.test(py), 'bili_seen_append 必须挂 @tool()')
 ok(/@tool\(\)\r?\nasync def bili_archive_append\(lines: str\)/.test(py), 'bili_archive_append 必须挂 @tool()')
-ok(/_duty_write\(\["out", f"\{day\}\.md"\], str\(markdown or ""\)\)/.test(py), '报告写到 out/<今天>.md（覆盖）')
+ok(/save_report\(_DUTY_HOME,markdown\)/.test(py) && /read_reports\(_DUTY_HOME,date,page\)/.test(py), '报告通过报告库按轮保存并支持分页回读')
 ok(/_duty_write\(\["seen\.md"\], text, append=True\)/.test(py), '判重表追加到 seen.md')
 ok(/_duty_write\(\["out", f"\{month\}\.md"\], text, append=True\)/.test(py), '归档追加到 out/<YYYY-MM>.md')
 /* ⚠️ 关键安全断言：这四只工具**不能**接受任意路径参数，否则等于给那一轮开了一个任意写口子 */

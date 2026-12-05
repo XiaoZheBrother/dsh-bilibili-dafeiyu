@@ -346,11 +346,30 @@ const pondAccount = async () => {
   }
 
   const character = new CharacterStore(join(stateDir, '..', 'feiyu-runtime'))
-  installMemoryContext(ctx)
   const coordinator = new Coordinator(character,{log})
   const syncExperiences = () => collectExperiences(character,join(stateDir,'..'))
+  let mcp = null
+  let activeChild
+  const finishing = new Set()
+  const verifyTimers = new Set()
+  function track(promise) {
+    finishing.add(promise)
+    promise.then(() => finishing.delete(promise), () => finishing.delete(promise))
+    return promise
+  }
+  ctx.effect(() => async () => {
+    const idle = coordinator.stop()
+    for (const timer of verifyTimers) clearTimeout(timer)
+    verifyTimers.clear()
+    // Stop the owned CLI on unload. Its exit handler still records the outcome.
+    activeChild?.kill()
+    await idle
+    while (finishing.size) await Promise.allSettled([...finishing])
+    try { await mcp?.stop() } finally { character.close() }
+  }, 'feiyu: drain work and close character store')
+
+  installMemoryContext(ctx)
   syncExperiences()
-  ctx.effect(() => () => coordinator.stop(), 'feiyu: stop scheduler')
 
   // 宿主依赖是从哪儿取的（桌面版那次事故的排查看这里：duty.log 里会写明白）
   for (const n of hostDeps.notes) log(n)
@@ -698,13 +717,17 @@ const pondAccount = async () => {
 
   /* ─────────────── MCP（内部起那个 Python MCP） ─────────────── */
 
-  let mcp = null
   let mcpKey = ''
   const mcpKeyNow = () => `${cfg.pythonPath}|${join(stateDir, 'mcp_server.py')}`
 
-  const ensureMcp = async () => {
+  const ensureMcp = () => {
+    if (coordinator.stopped) throw new Error('工作台正在停止')
     if (mcp?.running && mcpKey === mcpKeyNow()) return mcp
-    if (mcp) { mcp.stop(); mcp = null }
+    if (mcp) {
+      const closed = mcp.stop()
+      if (closed) track(closed)
+      mcp = null
+    }
     const script = join(stateDir, 'mcp_server.py')
     if (!existsSync(script)) throw new Error(`家里没有 mcp_server.py（应有 ${script}）—— 装上插件后重启一次 dsh 会自动铺好`)
     mcpKey = mcpKeyNow()
@@ -721,7 +744,7 @@ const pondAccount = async () => {
   }
 
   const call = async (toolName, args, opts) => {
-    const client = await ensureMcp()
+    const client = ensureMcp()
     return client.call(toolName, args, opts)
   }
 
@@ -1939,6 +1962,7 @@ const pondAccount = async () => {
   }
 
   const runDuty = (why = 'window') => {
+    if (coordinator.stopped) return {started:false, busy:true, error:'Runtime stopping'}
    try {
     /* ⭐ 同一时间只允许一轮（2026-10-20）：按钮灰掉只是防手滑，
      *    真正的闸必须在这里 —— 网页、bili_run 工具、定时器三条路都走这个函数。
@@ -1997,6 +2021,11 @@ const pondAccount = async () => {
       //    否则它当成"再开一个 Electron 应用"、什么都不干就以 0 退出（issue #5：0.17 秒、code 0、什么都没做）
       env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(useTerra(why) ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
     })
+    activeChild = child
+    track(new Promise(resolve => child.once('close', () => {
+      if (activeChild === child) activeChild = null
+      resolve()
+    })))
     // ⚠️ 2026-10-16 issue #1（用户 `miaoxingyunduo` 贴了崩溃日志）：`duty.log` 被别的进程占着时
     //    (`EBUSY`) `appendFileSync` 会抛异常 —— 而这里是 **stream 的 data 回调**，没人接
     //    ⇒ **未捕获异常 ⇒ 整个 DSH 宿主被杀**（所有会话一起没）。跟 10-14 定时器那次是同一类 ✗
@@ -2071,9 +2100,9 @@ const pondAccount = async () => {
       dutyFinalizing = true
       // ⭐ 历史要先补封面再落盘。running 不能提前变 false，否则前端会在 history.jsonl
       //    还没写完时刷新，用户看到的仍然是旧封面墙 —— 这正是「必须再手动刷新」的根因。
-      Promise.resolve(recordRoundHistory())
+      track(Promise.resolve(recordRoundHistory())
         .catch((e) => log(`收尾写历史失败（不影响下一轮）：${e?.message ?? e}`))
-        .finally(() => { dutyFinalizing = false })
+        .finally(() => { dutyFinalizing = false }))
       /* ⭐ 守护：这一轮的待回复清单用完就删 —— 留着的话下一轮会把同一批再塞进提示词，
        *    模型就会重复回同一批人（seen 表只挡"再扫出来"，挡不住"清单还在"） */
       if (why === "guard") try { rmSync(guardQueueFile, { force: true }) } catch { /* 删不掉也不影响这一轮 */ }
@@ -2098,11 +2127,16 @@ const pondAccount = async () => {
         bumpState({ lastError: { at: new Date().toISOString(), ...fail } })
       }
       // ⭐ 轮末执行报告里的 `✅ 赞 · BV · 理由` / `⭐ 藏 · BV · 理由`（模型没有点赞工具，由宿主替它点）
-      Promise.resolve(applyLikeIntents('round')).catch((e) => log(`轮末点赞异常（不影响这一轮）：${e?.message ?? e}`))
+      if (coordinator.stopped) return
+      track(Promise.resolve(applyLikeIntents('round')).catch((e) => log(`轮末点赞异常（不影响这一轮）：${e?.message ?? e}`)))
       // ⭐ 发完评论之后**过一会儿再核一次**（2026-10-16 加的「评论发出后复核」）：
       //    接口回"发送成功"≠ 公开可见（新号/风控会进审核）；而"不公开"时连 @ 通知都不会推 ⇒
       //    插件会以为发了、下一轮不再发 ⇒ 一条都没到人。等 90 秒再查，避免把"还在审核"误判成"没发出去"。
-      const verifyTimer = setTimeout(() => { Promise.resolve(runVerify('round')).catch((e) => log('复核异常：' + (e?.message ?? e))) }, 90_000)
+      const verifyTimer = setTimeout(() => {
+        verifyTimers.delete(verifyTimer)
+        if (!coordinator.stopped) track(runVerify('round').catch(e => log('复核异常：'+e.message)))
+      }, 90_000)
+      verifyTimers.add(verifyTimer)
       verifyTimer.unref?.()   // 别为了一次复核把宿主进程的退出拖住 90 秒
     })
     child.on('error', (e) => {
@@ -3776,6 +3810,5 @@ const pondAccount = async () => {
     }), 'bili-pond: /api/bili-pond 路由')
   } catch (e) { log(`HTTP 路由没挂上：${e?.message ?? e}`) }
 
-  ctx.effect(() => () => { try { mcp?.stop() } catch { /* 收摊 */ } }, 'bili-pond: 收 MCP 子进程')
   log(`已挂载（家=${stateDir}，python=${cfg.pythonPath}，峰谷=${cfg.peakValley ? '开' : '关'}）`)
 }

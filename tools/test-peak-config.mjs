@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import {mkdtempSync} from 'node:fs'
+import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:http'
 import {apply} from '../index.js'
 const home=mkdtempSync(join(tmpdir(),'peak-settings-')),routes=[],cleanup=[]
-const ctx={get:k=>k==='dshHomePath'?(...p)=>join(home,...p):undefined,logger:{info(){},warn(){}},settings:{},tools:{register:()=>()=>{}},webServer:{register:r=>{routes.push(r);return ()=>{}}},effect:fn=>{const close=fn();if(typeof close==='function')cleanup.push(close)}}
+const ctx={on(){},get:k=>k==='dshHomePath'?(...p)=>join(home,...p):undefined,logger:{info(){},warn(){}},settings:{},tools:{register:()=>()=>{}},webServer:{register:r=>{routes.push(r);return ()=>{}}},effect:fn=>{const close=fn();if(typeof close==='function')cleanup.push(close)}}
 apply(ctx,{autoRun:false,guardOn:false,peakValleyOnly:true})
 const route=routes.find(r=>r.path==='/api/bili-pond')
 const server=createServer((req,res)=>route.handler(req,res))
@@ -27,4 +27,8 @@ try {
  assert.equal(manual.skipped,'no-cred','manual scan must reach credential check even during peak hours')
  console.log(JSON.stringify({passed:true,home,origin:url}))
 }catch(e){console.error(e);process.exitCode=1}
-if(!process.argv.includes('--serve')||process.exitCode){server.close();for(const f of cleanup.reverse())await f()}
+if(!process.argv.includes('--serve')||process.exitCode){
+ await new Promise(resolve=>server.close(resolve))
+ for(const f of cleanup.reverse())await f()
+ rmSync(home,{recursive:true,force:true})
+}

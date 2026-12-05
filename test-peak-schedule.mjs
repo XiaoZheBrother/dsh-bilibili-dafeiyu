@@ -36,3 +36,17 @@ test('one coordinator skips every automatic phase, resumes without catch-up and 
  d.start({allowed:()=>allow,sync:()=>{calls.push('sync');allow=false},guard:()=>calls.push('guard'),browse:()=>calls.push('browse')})
  try{await d.pulse();assert.deepEqual(calls,['sync'])}finally{d.stop()}
 })
+
+test('shutdown waits for the active reservation to record its result', async () => {
+ const events = []
+ const gate = Promise.withResolvers()
+ const c = new Coordinator({recover(){}, begin(){return 1}, finish(){events.push('recorded')}})
+ c.start({sync: () => c.reserve('active', () => gate.promise), guard: () => events.push('guard'), browse: () => events.push('browse')})
+ const pulse = c.pulse()
+ const stopped = c.stop().then(() => events.push('closed'))
+ assert.equal((await c.reserve('late', () => events.push('late'))).started, false)
+ assert.deepEqual(events, [])
+ gate.resolve()
+ await Promise.all([pulse, stopped])
+ assert.deepEqual(events, ['recorded', 'closed'])
+})

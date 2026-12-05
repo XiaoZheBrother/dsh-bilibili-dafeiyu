@@ -18,24 +18,29 @@ async function withPlugin(initial, patch) {
   writeFileSync(join(STATE, 'config.json'), JSON.stringify(initial), 'utf8')
   const mod = await import(pathToFileURL(join(PLUGIN, 'index.js')).href + '?t=' + Date.now() + Math.random())
   const routes = []
+  const disposers = []
   const ctx = {
     get: (n) => (n === 'dshHomePath' ? (name) => join(HOME, name) : undefined),
-    effect: (f) => { try { const d = f(); return typeof d === 'function' ? d : () => {} } catch { return () => {} } },
+    effect(f) { const d = f(); if (typeof d === 'function') disposers.push(d); return d },
     logger: { info() {}, warn() {}, error() {}, debug() {} },
     on: () => {}, debounce: (f) => f,
     settings: { describe: () => [], update: async () => {} },
     tools: { register: () => () => {} },
     webServer: { register: (r) => { routes.push(r); return () => {} } },
   }
-  mod.apply(ctx, {})
-  const res = { body: '', writeHead() {}, end(b) { this.body = b } }
-  await routes[0].handler({
-    method: 'POST', url: '/api/bili-pond/config',
-    on: (ev, cb) => { if (ev === 'data') cb(Buffer.from(JSON.stringify(patch))); if (ev === 'end') cb() },
-  }, res)
-  const out = JSON.parse(res.body)
-  rmSync(HOME, { recursive: true, force: true })
-  return out.config
+  try {
+    mod.apply(ctx, {})
+    const res = { body: '', writeHead() {}, end(b) { this.body = b } }
+    await routes[0].handler({
+      method: 'POST', url: '/api/bili-pond/config',
+      on: (ev, cb) => { if (ev === 'data') cb(Buffer.from(JSON.stringify(patch))); if (ev === 'end') cb() },
+    }, res)
+    const out = JSON.parse(res.body)
+    return out.config
+  } finally {
+    for (const dispose of disposers.reverse()) await dispose()
+    rmSync(HOME, { recursive: true, force: true })
+  }
 }
 
 console.log('=== 圈地自萌与普通评论互斥 ===')

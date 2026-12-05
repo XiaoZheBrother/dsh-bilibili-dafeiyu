@@ -178,7 +178,14 @@ ok(why('nothing here', 0, 3) === 'too_fast', '一睁眼就退出应归 too_fast'
 }
 
 // ── ⑩ 接线：没选线路时真的会走到这一步（不接上，前面全对也白搭） ──
-ok(/let modelYml = modelOverrideYml\(\)/.test(idx), 'ensureOverlay 不再用 modelOverrideYml 起头（接线断了）')
+const chooseTerra = new Function('cfg', between('const useTerra =', 'const ensureOverlay =')+'; return useTerra')
+for (const enabled of [true,false]) {
+  const useTerra = chooseTerra({guardCodex:enabled})
+  for (const why of ['guard','auto:scheduled','manual','window']) {
+    ok(useTerra(why) === (enabled && ['guard','auto:scheduled'].includes(why)), '按开关与任务类型选模型 '+enabled+' '+why)
+  }
+}
+ok(/let modelYml = terra \? [^\n]*provider: guard-codex-terra[^\n]*model: gpt-6\.1-terra[^\n]* : modelOverrideYml\(\)/.test(idx), 'Terra 巡检须选择 Terra 路由，普通线路须读取模型覆盖')
 ok(/if \(!modelYml\.length\) modelYml = hostDefaultModelYml\(\)/.test(idx),
   'ensureOverlay 没在「没选线路」时回退到宿主默认模型（这个功能等于没接）')
 ok(/if \(modelYml\.length\) yml\.push\(\.\.\.modelYml, ''\)/.test(idx), 'modelYml 没写进 overlay')

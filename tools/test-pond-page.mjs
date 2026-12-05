@@ -35,7 +35,12 @@ ok('页面样式拼进了同一个 style', /style\.textContent = CSS \+ POND_CSS
 ok('图标是内联 PNG data URI', /const POND_ICON = 'data:image\/png;base64,[A-Za-z0-9+/=]{200,}'/.test(client))
 ok('页面只发一个请求拿全量', /jget\('\/pond\?limit=120'\)/.test(client))
 ok('页面有四个 Tab', /\['history', '历史'\], \['memory', '记忆'\], \['diary', '日记'\], \['settings', '设置'\]/.test(client))
-ok('中文名是「B站鱼塘」', /label: 'B站鱼塘'/.test(client) && /'B站鱼塘'/.test(client))
+ok('侧栏以大肥鱼工作台为名', /id: POND_ID, order: \d+, label: '大肥鱼工作台'/.test(client))
+ok('主面板实际挂载工作台', /key: POND_ID[^}]*\},\s*\(\) => h\(StudioPage\)/.test(client))
+const studio = client.slice(client.indexOf('function StudioPage()'), client.indexOf("slots.inject('sidebar.panellist'"))
+ok('工作台从宿主读取入口并内嵌返回的地址', studio.includes("jget('/studio-location')") && studio.includes("h('iframe',{src:state.url,title:'大肥鱼工作台'"))
+// 以下为保留的兼容面板和旧接口的覆盖。默认用户入口由 StudioPage 提供。
+
 ok('页尾是链接，不是一行纯文本（GitHub / B站空间）', /className: 'pond-foot'[\s\S]{0,400}github\.com\/YOYOLnFu\/dsh-bili-pond[\s\S]{0,200}space\.bilibili\.com\/14430149/.test(client))
 ok('署名：变量探索SEQVEC 链到 B站空间', /space\.bilibili\.com\/14430149[\s\S]{0,120}变量探索SEQVEC/.test(client))
 ok('GitHub 链接保留', /github\.com\/YOYOLnFu\/dsh-bili-pond/.test(client))
@@ -117,7 +122,11 @@ ok('设置接口接受 circleMode', /'autoComment', 'circleMode', 'transcribe'/.
 ok('圈地模式下普通宿主工具也有硬闸', /if \(cfg\.circleMode\)[\s\S]{0,160}禁止新楼/.test(host))
 ok('overlay 注入 BILI_CIRCLE_MODE', host.includes("BILI_CIRCLE_MODE: '${cfg.circleMode ? '1' : '0'}'"))
 ok('值班白名单包含圈地专用工具', whitelistBlock.includes('bili_circle_scan') && whitelistBlock.includes('bili_circle_reply'))
-ok('圈地模式仅在有待回复守护项时放开 bili_reply', /!circleOnForWhitelist\(\) \|\| pending/.test(whitelistBlock), '缩小圈地模式下普通回复工具的暴露面')
+const whitelist = new Function('cfg', whitelistBlock.slice(0, whitelistBlock.lastIndexOf('return list')) + 'return list\n}; return mcpWhitelist')
+const circle = whitelist({circleMode:true,autoComment:true})
+ok('圈地模式普通轮使用圈内回复工具', circle().includes('bili_circle_reply') && !circle().includes('bili_reply'))
+ok('守护轮仍能回复目标楼层', circle('guard').includes('bili_reply') && !circle('guard').includes('bili_search'))
+
 ok('MCP bili_reply 在圈地模式拒绝新楼', /if rpid == 0 and os\.environ\.get\("BILI_CIRCLE_MODE"\) == "1"/.test(py) && /禁止发表任何新楼评论/.test(py))
 ok('评论扫描返回视频 UP 的 mid', /"owner_mid": int\(owner\.get\("mid", 0\) or 0\)/.test(py))
 ok('圈地扫描只认 UP 主本人一级评论', /c\["mid"\] != data\["owner_mid"\]/.test(py))

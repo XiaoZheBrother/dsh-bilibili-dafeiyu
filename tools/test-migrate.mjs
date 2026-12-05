@@ -25,21 +25,26 @@ async function loadWith(cfgJson) {
   writeFileSync(join(STATE, 'config.json'), JSON.stringify(cfgJson), 'utf8')
   const mod = await import(pathToFileURL(join(PLUGIN, 'index.js')).href + '?t=' + Date.now())
   const routes = []
+  const disposers = []
   const ctx = {
     get: (n) => (n === 'dshHomePath' ? (name) => join(HOME, name) : undefined),
-    effect: (f) => { try { const d = f(); return typeof d === 'function' ? d : () => {} } catch { return () => {} } },
+    effect(f) { const d = f(); if (typeof d === 'function') disposers.push(d); return d },
     logger: { info() {}, warn() {}, error() {}, debug() {} },
     on: () => {}, debounce: (f) => f,
     settings: { describe: () => [], update: async () => {} },
     tools: { register: () => () => {} },
     webServer: { register: (r) => { routes.push(r); return () => {} } },
   }
-  mod.apply(ctx, {})
-  const res = { body: '', writeHead() {}, end(b) { this.body = b } }
-  await routes[0].handler({ method: 'GET', url: '/api/bili-pond/status' }, res)
-  const st = JSON.parse(res.body)
-  rmSync(HOME, { recursive: true, force: true })
-  return st.config
+  try {
+    mod.apply(ctx, {})
+    const res = { body: '', writeHead() {}, end(b) { this.body = b } }
+    await routes[0].handler({ method: 'GET', url: '/api/bili-pond/status' }, res)
+    const st = JSON.parse(res.body)
+    return st.config
+  } finally {
+    for (const dispose of disposers.reverse()) await dispose()
+    rmSync(HOME, { recursive: true, force: true })
+  }
 }
 
 console.log('=== ① perDay=5, peakValley=true ===')

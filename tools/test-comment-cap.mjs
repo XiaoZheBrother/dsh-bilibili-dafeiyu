@@ -23,28 +23,33 @@ async function withPlugin(initial, patch) {
   writeFileSync(join(STATE, 'config.json'), JSON.stringify(initial), 'utf8')
   const mod = await import(pathToFileURL(join(PLUGIN, 'index.js')).href + '?t=' + Date.now())
   const routes = []
+  const disposers = []
   const ctx = {
     get: (n) => (n === 'dshHomePath' ? (name) => join(HOME, name) : undefined),
-    effect: (f) => { try { const d = f(); return typeof d === 'function' ? d : () => {} } catch { return () => {} } },
+    effect(f) { const d = f(); if (typeof d === 'function') disposers.push(d); return d },
     logger: { info() {}, warn() {}, error() {}, debug() {} },
     on: () => {}, debounce: (f) => f,
     settings: { describe: () => [], update: async () => {} },
     tools: { register: () => () => {} },
     webServer: { register: (r) => { routes.push(r); return () => {} } },
   }
-  mod.apply(ctx, {})
-  const route = routes[0]
-  const post = async (url, body) => {
-    const res = { body: '', writeHead() {}, end(b) { this.body = b } }
-    await route.handler({
-      method: 'POST', url,
-      on: (ev, cb) => { if (ev === 'data') cb(Buffer.from(JSON.stringify(body))); if (ev === 'end') cb() },
-    }, res)
-    return JSON.parse(res.body)
+  try {
+    mod.apply(ctx, {})
+    const route = routes[0]
+    const post = async (url, body) => {
+      const res = { body: '', writeHead() {}, end(b) { this.body = b } }
+      await route.handler({
+        method: 'POST', url,
+        on: (ev, cb) => { if (ev === 'data') cb(Buffer.from(JSON.stringify(body))); if (ev === 'end') cb() },
+      }, res)
+      return JSON.parse(res.body)
+    }
+    const out = await post('/api/bili-pond/config', patch)
+    return out.config
+  } finally {
+    for (const dispose of disposers.reverse()) await dispose()
+    rmSync(HOME, { recursive: true, force: true })
   }
-  const out = await post('/api/bili-pond/config', patch)
-  rmSync(HOME, { recursive: true, force: true })
-  return out.config
 }
 
 console.log('=== ① 挑 3 条，想设 5 条评论 ⇒ 应被钳到 3 ===')

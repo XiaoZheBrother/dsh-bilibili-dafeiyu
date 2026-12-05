@@ -8,11 +8,12 @@
  * 用法：`node --import ./tools/register.mjs selfcheck.mjs`（解析钩子见 tools/host-resolver.mjs）
  * 退出码：0 = 两个半端都正常；1 = 有问题（宿主里就会 "entry did not activate" / 设置页空白）
  */
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-const SANDBOX_HOME = join(tmpdir(), 'dsh-bili-pond-selfcheck')
+const SANDBOX_HOME = mkdtempSync(join(tmpdir(), 'dsh-bili-pond-selfcheck-'))
+const cleanups = []
 const fail = (msg, e) => {
   console.error(`\n✗ ${msg}`)
   if (e) console.error(`  ${e?.name}: ${e?.message}`)
@@ -38,13 +39,12 @@ const fakeCtx = {
   logger: { info: () => {}, warn: () => {} },
   tools: { register: (t) => { registered.push(t?.name ?? String(t)); return t } },
   webServer: { register: () => ({ dispose() {} }) },
-  effect: (fn) => { try { return fn() } catch { return undefined } },
+  effect: (fn) => { const d = fn(); if(typeof d === 'function') cleanups.push(d); return d },
   settings: { register: () => ({}) },
   slots: { inject: () => {}, register: () => ({}) },
 }
 
-try { rmSync(SANDBOX_HOME, { recursive: true, force: true }) } catch { /* 清不掉就留着 */ }
-mkdirSync(SANDBOX_HOME, { recursive: true })
+
 
 try {
   mod.apply(fakeCtx, {})
@@ -116,5 +116,6 @@ if (!styleNodes.length) fail('client.js 的 apply 没有把样式挂上（页面
 console.log(`✓ client 半端 OK：id=${loaded.id}  注入=${JSON.stringify(clientMod.inject)}`)
 for (const s of slotsReg) console.log(`    slot ${s.name}  id=${s.id}  order=${s.order}  组件=${s.hasComponent ? '有' : '无 ✗'}`)
 
-try { rmSync(SANDBOX_HOME, { recursive: true, force: true }) } catch { /* 留着也无所谓 */ }
+for (const dispose of cleanups.reverse()) await dispose()
+rmSync(SANDBOX_HOME, { recursive: true })
 console.log(`\n（预检不碰真家目录：host 用 ${SANDBOX_HOME}）`)

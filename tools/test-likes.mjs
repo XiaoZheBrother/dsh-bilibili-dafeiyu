@@ -97,9 +97,9 @@ async function withPlugin({ cfg = {}, seed = [], cooldown = null, mcp = {} } = {
     ? readFileSync(join(STATE, 'fake-mcp-calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
     : [])
   /* 假 MCP 是**子进程**，cwd 就在临时目录里 ⇒ 不先把它停掉，Windows 上删目录会 EPERM */
-  const cleanup = () => {
-    for (const d of disposers) { try { d() } catch { /* 忽略 */ } }
-    try { rmSync(HOME, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) } catch { /* 删不掉就留给系统清 */ }
+  const cleanup = async () => {
+    for (const dispose of disposers.reverse()) await dispose()
+    rmSync(HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
   return { HOME, STATE, tools, req, callTool, mcpCalls, cleanup }
 }
@@ -143,7 +143,7 @@ console.log('\n=== ② 配置钳制：硬顶 / 非法值 / 0 不回落 ===')
   ok(r.config.likePerDay === 0 && r.config.likePerRound === 0 && r.config.favPerDay === 0, '0 原样保留（不被默认值顶掉）', [r.config.likePerDay, r.config.likePerRound, r.config.favPerDay])
   r = await s.req('POST', '/api/bili-pond/config', { likeRule: 'strict' })
   ok(r.config.likeRule === 'strict', '合法档位照存', r.config.likeRule)
-  s.cleanup()
+  await s.cleanup()
 }
 
 /* ════════════ ③ 闸门（全在"拒绝"那一侧，不需要网络） ════════════ */
@@ -153,7 +153,7 @@ console.log('\n=== ③ 闸门：开关 / 理由 / bvid / 登录 / 额度 / 熔�
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', reason: WHY })
   ok(r.ok === false && r.blocked === true, '开关关着 ⇒ 拒（blocked）', r)
   ok(s.mcpCalls().length === 0, '被拒时**没有**请求 MCP')
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({ cfg: { likeOn: true, likePerDay: 3 } })
@@ -162,14 +162,14 @@ console.log('\n=== ③ 闸门：开关 / 理由 / bvid / 登录 / 额度 / 熔�
   r = await s.callTool('bili_like', { bvid: '这不是BV', reason: WHY })
   ok(r.ok === false && /bvid/.test(r.error), 'bvid 非法 ⇒ 拒', r)
   ok(s.mcpCalls().length === 0, '两种拒都发生在调 MCP 之前')
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({ cfg: { likeOn: true } })
   rmSync(join(s.STATE, 'bili_credential.json'))
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', reason: WHY })
   ok(r.ok === false && /登录/.test(r.error), '没凭证 ⇒ 拒并说"去登录"', r)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const seed = [1, 2, 3].map((n) => ({ ts: ago(n * 1000), day: today(), kind: 'like', bvid: `BV1xx411c7m${n}`, like: true, reason: 'seed' }))
@@ -177,7 +177,7 @@ console.log('\n=== ③ 闸门：开关 / 理由 / bvid / 登录 / 额度 / 熔�
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', reason: WHY })
   ok(r.ok === false && /上限/.test(r.error), '今天到 3 条 ⇒ 拒', r)
   ok(s.mcpCalls().length === 0, '到上限时没有请求 MCP')
-  s.cleanup()
+  await s.cleanup()
 }
 {
   // 每轮上限：种子事件发生在"上一轮开始"之后 ⇒ 算在"这一轮"里
@@ -186,7 +186,7 @@ console.log('\n=== ③ 闸门：开关 / 理由 / bvid / 登录 / 额度 / 熔�
   writeFileSync(join(s.STATE, 'state.json'), JSON.stringify({ lastRunAt: oldIso() }), 'utf8')
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', reason: WHY })
   ok(r.ok === false && /这一轮/.test(r.error), '每轮 1 条已用掉 ⇒ 拒', r)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const seed = [{ ts: ago(3600_000), day: today(), kind: 'like', bvid: 'BV1xx411c7mD', like: true, reason: 'seed' }]
@@ -196,14 +196,14 @@ console.log('\n=== ③ 闸门：开关 / 理由 / bvid / 登录 / 额度 / 熔�
   ok(s.mcpCalls().length === 0, '幂等时没有重复请求')
   const r2 = await s.callTool('bili_like', { bvid: 'BV1xx411c7mZ', like: false })
   ok(r2.ok === false && /撤销/.test(r2.error), '撤一条没赞过的 ⇒ 拒', r2)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({ cfg: { likeOn: true }, cooldown: { until: Date.now() + 600_000, why: '-352 风控' } })
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', reason: WHY })
   ok(r.ok === false && /风控/.test(r.error), '冷却期内 ⇒ 拒', r)
   ok(s.mcpCalls().length === 0, '冷却期没有请求 MCP')
-  s.cleanup()
+  await s.cleanup()
 }
 
 /* ════════════ ④ 成功路径（走假 MCP）+ 记账 + 面板接口 ════════════ */
@@ -218,7 +218,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   ok(ev.length === 1 && ev[0].reason.includes('重装'), '事件里有理由（给使用者看得懂）', ev)
   const r2 = await s.callTool('bili_like', { bvid: 'BV1yy411c7mE', reason: WHY2 })
   ok(r2.ok === false && /这一轮/.test(r2.error), '同一轮再点一条 ⇒ 被每轮上限拒', r2)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({
@@ -231,7 +231,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   ok(calls.length === 1 && calls[0].args.like === false, 'MCP 收到 like:false', calls)
   ok(currentLike(s.STATE, 'like', 'BV1xx411c7mD').like === false, '记账里当前状态变成"没赞"')
   ok(countToday(s.STATE, 'like', today()) === 1, '撤销不返还额度（今天仍算用过 1 条）', countToday(s.STATE, 'like', today()))
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({
@@ -240,7 +240,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   })
   const r = await s.callTool('bili_like', { bvid: 'BV1xx411c7mD', like: false })
   ok(r.ok === true, '开关关着也能撤销自己赞过的（点错了要能收回来）', r)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({ cfg: { likeOn: true, likePerDay: 5, likePerRound: 5 }, mcp: { bili_like: { ok: false, error: '接口返回 -352 风控校验失败' } } })
@@ -250,7 +250,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   const r2 = await s.callTool('bili_like', { bvid: 'BV1yy411c7mE', reason: WHY2 })
   ok(r2.ok === false && /风控/.test(r2.error), '冷却期内第二条直接被拒', r2)
   ok(readLikeEvents(s.STATE).length === 0, '失败的尝试不记账（不然额度会被白白吃掉）')
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const s = await withPlugin({ cfg: { favOn: true, favPerDay: 2 }, mcp: { bili_fav: { ok: true, bvid: 'BV1xx411c7mD', fav: true, folder: '默认收藏夹' } } })
@@ -262,7 +262,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   ok(r2.ok === true, '第二条收藏也成功（每天上限 2）', r2)
   const r3 = await s.callTool('bili_fav', { bvid: 'BV1zz411c7mF', reason: WHY2 })
   ok(r3.ok === false && /上限/.test(r3.error), '第 3 条收藏被每天上限拒', r3)
-  s.cleanup()
+  await s.cleanup()
 }
 {
   const seed = [
@@ -280,7 +280,7 @@ console.log('\n=== ④ 真点出去：记账 / 今日计数 / 失败熔断 / 面
   ok(g.like.items[0].undone === true, '撤销后 items 标 undone（卡片角标会消失）', g.like.items)
   const u2 = await s.req('POST', '/api/bili-pond/likes/undo', { bvid: 'BV1zz411c7mF', kind: 'like' })
   ok(u2.ok === false, '撤销没赞过的 ⇒ 面板拿到失败原因', u2)
-  s.cleanup()
+  await s.cleanup()
 }
 
 console.log('\n' + (failures === 0 ? '全部通过 ✓' : failures + ' 项失败 ✗'))
