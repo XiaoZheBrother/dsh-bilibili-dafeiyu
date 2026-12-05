@@ -36,6 +36,7 @@
     "MIGRATION.md",
     "runtime.js",
     "character-cli.mjs",
+    "character-memory-mcp.mjs",
     "workbench/*.py",
     "workbench/static",
     "bin",
