@@ -263,6 +263,9 @@ def handler_for(home,port,pond=None,read_only=False):
                 try:body=json.loads(self.rfile.read(length))
                 except (ValueError,OSError):raise PondError(400,'请求不完整或格式错误')
                 if path=='/api/douyin':
+                    if (isinstance(body,dict) and str(body.get('op','')).startswith(('creator-','guard-'))
+                        and (port!=3087 or os.environ.get('FEIYU_STUDIO_CHILD')=='1')):
+                        raise PondError(409,'请在本机常驻工作台 http://127.0.0.1:3087 打开同一入口，处理投稿或巡检')
                     if isinstance(body,dict) and str(body.get('op','')).startswith('creator-'):
                         result=creator.request(body)
                     elif isinstance(body,dict) and str(body.get("op","")).startswith("guard-"):

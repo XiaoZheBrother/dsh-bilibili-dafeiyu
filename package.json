@@ -1,7 +1,7 @@
 {
   "name": "dsh-bilibili-dafeiyu",
-  "version": "0.3.5",
-  "description": "让你的大肥鱼 / Agent 运营 B 站账号：浏览视频、回复评论、发送弹幕、管理创作与成长记录的 DSH 工作台。",
+  "version": "0.4.0",
+  "description": "让你的大肥鱼 / Agent 管理 B 站与抖音的作品、互动、投稿和可溯源的共享记忆。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -14,7 +14,8 @@
     "ai-agent",
     "danmaku",
     "agent-memory",
-    "content-creation"
+    "content-creation",
+    "douyin"
   ],
   "license": "MIT",
   "type": "module",

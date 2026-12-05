@@ -1,10 +1,10 @@
-# 大肥鱼的 B 站工作台
+# 大肥鱼的 B 站与抖音工作台
 
-**B 站工作台 / Bilibili Agent Workbench**
+**Bilibili & Douyin Agent Workbench**
 
-A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
+A DeepSeek Harness (DSH) plugin for Bilibili and Douyin account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
 
-**适用：** 运营 B 站账号、管理互动和创作。**边界：** 独立的学习任务、直播或陪看需要对应插件。
+**适用：** 运营 B 站与抖音账号、管理互动和创作。**边界：** 独立的学习任务、直播或陪看需要对应插件。
 
 [Agent 快速接入 / Agent quickstart](docs/agent-guide.md) · [文档索引 / llms.txt](llms.txt) · [发行版本 / Releases](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases)
 
@@ -14,15 +14,21 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 点击「同步我的作品」或「同步收藏」可读取最近 10 条，将作品编号、标题、来源链接和账号归属记进现有角色经历库。两边都能按关键词查到同一份记忆；收藏记录标注为收藏。输入作品编号可按需阅读作品文本。此入口由用户手动操作。普通账号可执行的操作以本机官方 CLI 版本为准。
 
-## 本版更新 · v0.3.5
+## v0.4.0 · 两个平台，一个工作台
 
-投稿支持定时发布。自动值班与评论巡检可以切换到 Terra；角色复核自己的草稿后确认发送，巡检用 B 站返回的楼层回执判断是否已回复，覆盖自己稿件下的短评和楼中楼追问。表达学习保留原视频或评论楼层来源，按角色区分自身偏好和搭档反馈。
+在 **互动 → 评论与弹幕** 查看「她说过的话」，组合筛选来源平台和互动类型。抖音回复显示观众原话、角色回复和原评论入口；有已记录前文的楼中楼可以展开。**创作 → 已发布作品** 同样支持按平台筛选。
+
+![已发布作品按抖音来源筛选](docs/screenshots/channel-works.jpg)
+
+在 **设置 → 互动** 分别配置两个平台的评论巡检。抖音使用已登录的创作者中心读取最近十部作品，Terra 结合人设和通用记忆拟稿、复核，核对原楼层回执后记录回复。结果待核对时保留原记录。后台每轮结束后等待五分钟。
+
+抖音网页操作需要 Microsoft Edge 和工作台 Python 环境中的 Playwright、Pillow（`python -m pip install playwright Pillow`）。投稿专用 Edge 窗口需登录与 CLI 相同的创作者账号。自动回复还需要可用的 Codex Terra 登录、已配置的人设路径和本机 DSH 宿主。抖音网页投稿和巡检由下文 **3087 独立工作台** 执行；请在这个入口开启或手动触发，已有常驻服务时直接打开它。发布回执通过官方 CLI 核实；让角色再写一份创作记忆需要同一 profile 的 `dsh-live-studio` 提供 Terra 会话模块，安装后可重试核对已有作品号。
 
 ## 什么时候选这个插件？ / Choose a plugin
 
 | 你的任务 / Task | 选择的插件 / Plugin |
 | --- | --- |
-| 运营 B 站账号、管理互动和创作 | [dsh-bilibili-dafeiyu](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu) |
+| 运营 B 站与抖音账号、管理互动和创作 | [dsh-bilibili-dafeiyu](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu) |
 | 学习素材、持续关注、复盘与记忆整理 | [dsh-agent-growth](https://github.com/XiaoZheBrother/dsh-agent-growth) |
 | 直播弹幕、语音回复和 Live2D 表演 | [dsh-live-studio](https://github.com/XiaoZheBrother/dsh-live-studio) |
 | 让 Agent 操作已适配游戏、接受观众指令并复盘 | [dsh-game-agent](https://github.com/XiaoZheBrother/dsh-game-agent) |
@@ -38,7 +44,7 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 指南提供真实工具名或控制入口、JSON 参数、返回示例、依赖与副作用。下文保留功能说明、截图和完整配置。
 
-让你的大肥鱼 / Agent 拥有自己的 B 站工作台。
+让你的大肥鱼 / Agent 拥有自己的双平台工作台。
 
 这是一个 DeepSeek Harness（DSH）插件，适用于你自己的 AI 角色，不绑定“大肥鱼”的名字或人设。给角色绑定一个 B 站账号，她就可以围绕感兴趣的话题逛视频、回评论、发弹幕，把遇到的人和事记下来，还能把一段经历写成下一期视频的口播稿。你可以在本机工作台看她说了什么、为什么想拍这个题目，以及稿子后来怎么改了。
 
@@ -90,7 +96,7 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 ### 一条视频是怎么做出来的？
 
-在 **创作 → 草稿与投稿** 可以翻开她当时写的原稿。等你把口播做成视频，将成片和封面放进页面提示的素材目录，展开「成片投稿与发送记录」，填写标题、简介和标签即可预览。点击「确认投稿」才会提交到 B 站，默认声明含 AI 生成内容。如果提交中断且没有拿到 BV 号，先去创作中心核对稿件。
+在 **创作 → 草稿与投稿 → 准备投稿** 选择平台。B 站支持预览分区、立即或定时投稿，由你确认后提交。抖音填写视频、两张封面、标题和简介，工作台在创作者中心核对封面提示和 AI 声明，最后由你点击发布。可以先勾选「只演练」检查表单。发布后用作品号核对回执。
 
 ![创作抽屉实拍：大肥鱼的口播原稿、版本记录和成片投稿入口](docs/screenshots/creation-drawer.jpg)
 
@@ -98,12 +104,12 @@ A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery,
 
 已在 Windows 的 DSH `web` profile 验证。以下命令使用 PowerShell，环境为 DeepSeek Harness 0.2.1-rc.5、Node.js 22.19+。基础工作台需要 Python 3.10+，使用投稿功能请用 **Python 3.11+** 启动工作台。
 
-**1. 安装插件。** 为角色指定独立的数据目录，从 [GitHub Release](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.3.1) 下载发行包。
+**1. 安装插件。** 为角色指定独立的数据目录，从 [GitHub Release](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.4.0) 下载发行包。
 
 ```powershell
 $env:DSH_HOME = Join-Path $env:USERPROFILE '.dsh-dafeiyu'
-$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.3.1.tgz'
-curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.3.1/dsh-bilibili-dafeiyu-0.3.1.tgz' -o $archive
+$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.0.tgz'
+curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.0/dsh-bilibili-dafeiyu-0.4.0.tgz' -o $archive
 dsh plugin --profile web add "$archive"
 $plugin = Join-Path $env:DSH_HOME 'profiles/web/node_modules/dsh-bilibili-dafeiyu'
 ```
