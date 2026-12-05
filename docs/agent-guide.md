@@ -18,8 +18,8 @@ DSH 0.2.1-rc.5、Node.js 22.19+；基础工作台 Python 3.10+，投稿 Python 3
 ```powershell
 # 升级时填写已有角色的数据目录；首次安装才选择新的目录。
 $env:DSH_HOME = 'D:/my-agent-data'
-$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.0.tgz'
-curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.0/dsh-bilibili-dafeiyu-0.4.0.tgz' -o $archive
+$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.1.tgz'
+curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.1/dsh-bilibili-dafeiyu-0.4.1.tgz' -o $archive
 dsh plugin --profile web add "$archive"
 $plugin = Join-Path $env:DSH_HOME 'profiles/web/node_modules/dsh-bilibili-dafeiyu'
 ```
