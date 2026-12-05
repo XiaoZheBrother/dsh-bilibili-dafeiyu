@@ -228,6 +228,10 @@ class CreatorDesk:
         return {k:record[k] for k in ("title","message","stage","rehearsal","id") if k in record}
 
     def browser(self, path, paths):
+        with self.channel.creator_browser:
+            self._browser(path, paths)
+
+    def _browser(self, path, paths):
         def update(message, stage="preparing"):
             with self.lock:
                 record = json.loads(path.read_text("utf8"))

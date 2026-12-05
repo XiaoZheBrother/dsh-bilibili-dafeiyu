@@ -16,6 +16,7 @@ from portrait import portrait_snapshot
 from pond import Pond, PondError
 from douyin import Douyin
 from creator_desk import CreatorDesk
+from douyin_comments import CommentGuard
 import media_actions as media
 
 HERE = Path(__file__).resolve().parent
@@ -156,6 +157,7 @@ def handler_for(home,port,pond=None,read_only=False):
     pond=pond or Pond(home)
     douyin=Douyin(home)
     creator=CreatorDesk(douyin)
+    guard=CommentGuard(douyin)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def respond(self,status,body,content_type='application/json; charset=utf-8'):
@@ -230,6 +232,8 @@ def handler_for(home,port,pond=None,read_only=False):
                 if path=='/api/douyin':
                     if isinstance(body,dict) and str(body.get('op','')).startswith('creator-'):
                         result=creator.request(body)
+                    elif isinstance(body,dict) and str(body.get("op","")).startswith("guard-"):
+                        result=guard.request(body)
                     else:result=douyin.request(body)
                 elif path=='/api/proposals':
                     if not isinstance(body,dict):raise PondError(400,'提案格式错误')
@@ -257,6 +261,7 @@ def handler_for(home,port,pond=None,read_only=False):
             except PondError as e:self.respond(e.status,json.dumps({'error':str(e)},ensure_ascii=False).encode())
         def reject_write(self):self.respond(405,b'{"error":"unsupported operation"}')
         do_PUT=do_DELETE=do_PATCH=reject_write
+    Handler.comment_guard=guard
     return Handler
 
 if __name__=='__main__':
@@ -272,7 +277,10 @@ if __name__=='__main__':
             sys.stdin.buffer.read()
             server.shutdown()
         threading.Thread(target=parent_closed,daemon=True).start()
-    if not args.read_only:Desk(args.home).start()
+    if not args.read_only:
+        Desk(args.home).start()
+        if server.server_port==3087 and os.environ.get('FEIYU_STUDIO_CHILD')!='1':
+            server.RequestHandlerClass.comment_guard.start()
     print(f'Feiyu Studio: http://127.0.0.1:{server.server_port}',flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

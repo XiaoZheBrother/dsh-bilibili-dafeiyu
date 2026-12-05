@@ -28,6 +28,21 @@
  const message=t=>q('#settings-message').textContent=t;
  async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||''};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
  const dy=q('#douyin-channel'), result=q('#dy-result'), qr=q('#dy-qr');
+ async function patrol(action){
+   const body={op:'guard-'+action};
+   if(action==='config')Object.assign(body,{enabled:q('#dy-guard-on').checked,nickname:q('#dy-guard-name').value.trim(),owner:q('#dy-guard-uid').value.trim()});
+   try{
+     const state=await request('/api/douyin',body);
+     q('#dy-guard-on').checked=state.enabled;
+     q('#dy-guard-name').value=state.nickname;
+     q('#dy-guard-uid').value=state.owner;
+     q('#dy-patrol-status').textContent=(state.enabled?'已开启 · ':'已关闭 · ')+state.message;
+     const labels={new:'待处理',pending:'待核对回执',confirmed:'已回复',skipped:'决定略过'};
+     q('#dy-patrol-items').replaceChildren(...state.items.map(item=>make('p',item.name+'：'+item.text+' · '+labels[item.state]+(item.draft?' · '+item.draft:''))));
+   }catch(e){q('#dy-patrol-status').textContent=e.message}
+ }
+ q('#dy-patrol').ontoggle=e=>{if(e.target.open)patrol('status')};
+ dy.querySelectorAll('[data-patrol]').forEach(b=>b.onclick=()=>patrol(b.dataset.patrol));
  const draft=q('#dy-draft'), progress=q('#dy-progress');
  let poll;
  async function creator(data){

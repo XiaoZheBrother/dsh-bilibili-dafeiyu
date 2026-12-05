@@ -49,6 +49,7 @@ class Douyin:
     def __init__(self, home):
         self.home = home.resolve()
         self.lock = threading.Lock()
+        self.creator_browser = threading.Lock()
 
     def run(self, *args):
         name = 'douyin-open-cli'
