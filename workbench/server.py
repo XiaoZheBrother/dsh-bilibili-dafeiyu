@@ -15,6 +15,7 @@ from proposals import Desk
 from portrait import portrait_snapshot
 from pond import Pond, PondError
 from douyin import Douyin
+from creator_desk import CreatorDesk
 import media_actions as media
 
 HERE = Path(__file__).resolve().parent
@@ -154,6 +155,7 @@ def read_snapshot(home):
 def handler_for(home,port,pond=None,read_only=False):
     pond=pond or Pond(home)
     douyin=Douyin(home)
+    creator=CreatorDesk(douyin)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def respond(self,status,body,content_type='application/json; charset=utf-8'):
@@ -225,7 +227,10 @@ def handler_for(home,port,pond=None,read_only=False):
                 self.body_consumed=True
                 try:body=json.loads(self.rfile.read(length))
                 except (ValueError,OSError):raise PondError(400,'请求不完整或格式错误')
-                if path=='/api/douyin':result=douyin.request(body)
+                if path=='/api/douyin':
+                    if isinstance(body,dict) and str(body.get('op','')).startswith('creator-'):
+                        result=creator.request(body)
+                    else:result=douyin.request(body)
                 elif path=='/api/proposals':
                     if not isinstance(body,dict):raise PondError(400,'提案格式错误')
                     try:Desk(home).decide(body);result={'ok':True}

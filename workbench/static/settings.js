@@ -28,6 +28,25 @@
  const message=t=>q('#settings-message').textContent=t;
  async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||''};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
  const dy=q('#douyin-channel'), result=q('#dy-result'), qr=q('#dy-qr');
+ const draft=q('#dy-draft'), progress=q('#dy-progress');
+ let poll;
+ async function creator(data){
+   const state=await request('/api/douyin',data);
+   progress.textContent=state.title?'《'+state.title+'》 '+state.message:'尚无投稿记录';
+   clearTimeout(poll);
+   if(state.stage==='preparing')poll=setTimeout(()=>creator({op:'creator-status'}).catch(showError),2500);
+   return state;
+ }
+ function showError(e){progress.textContent=e.message}
+ draft.onsubmit=async e=>{
+   e.preventDefault();
+   const button=draft.querySelector('button');button.disabled=true;
+   try{await creator({...Object.fromEntries(new FormData(draft)),op:'creator-start',rehearsal:draft.elements.rehearsal.checked})}
+   catch(error){showError(error)}finally{button.disabled=false}
+ };
+ q('#dy-abandon').onclick=()=>creator({op:'creator-abandon'}).catch(showError);
+ q('#dy-refresh').onclick=()=>creator({op:'creator-status'}).catch(showError);
+ q('#dy-check').onclick=()=>creator({op:'creator-receipt',id:q('#dy-receipt').value.trim(),matched:q('#dy-matched').checked}).catch(showError);
  let expiryTimer;
  function clearQr(){clearTimeout(expiryTimer);qr.hidden=true;qr.removeAttribute('src')}
  dy.onclick=async e=>{
