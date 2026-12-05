@@ -19,6 +19,13 @@ class CommentTests(unittest.TestCase):
         self.guard.settings = lambda: self.cfg
         self.guard.errors = []
 
+    def test_empty_list_needs_a_successful_final_page(self):
+        response = Mock(url="https://creator.douyin.com/comment/list/")
+        for total, more, code, expected in ((1,0,0,False),(0,1,0,False),(0,0,1,False),(0,0,0,True)):
+            response.json.return_value = dict(comments=None,total=total,has_more=more,status_code=code)
+            self.view.receive(response)
+            self.assertEqual(self.view.read, expected)
+
     def row(self, cid, user, root=0, parent=0, count=0):
         value = dict(cid=str(cid), aweme_id='123', user=dict(uid=str(user), nickname='观众'),
                      text='问一下', reply_id=str(root), reply_to_reply_id=str(parent), reply_comment_total=count)

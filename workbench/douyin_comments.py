@@ -65,6 +65,9 @@ class PageComments:
                 self.owner, self.nickname=str(data["uid"]),data["nickname"]
             elif "/comment/list/" in url.path or "/comment/reply/" in url.path and "list" in url.path:
                 doc=response.json()
+                if ("reply" not in url.path and doc.get("status_code")==0
+                        and doc.get("comments") is None and doc.get("total")==0 and doc.get("has_more")==0):
+                    doc={**doc,"comments":[]}
                 if doc.get("status_code")!=0 or not isinstance(doc.get("comments"),list):
                     return
                 for comment in doc["comments"]:
