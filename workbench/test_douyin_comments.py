@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
-from douyin_comments import CommentGuard, PageComments, extract
+from douyin_comments import CommentGuard, PageComments, extract, only_emoji
 
 
 class CommentTests(unittest.TestCase):
@@ -51,3 +51,20 @@ class CommentTests(unittest.TestCase):
     def test_excludes_another_work(self):
         item=self.row(11,20)
         self.assertIsNone(extract(item,'456'))
+
+    def test_emoji_skip_keeps_receipts_and_mixed_questions(self):
+        for text in ('[图片表情]', '🐟 👋🏽', '❤️', '1️⃣', '[捂脸][比心]'):
+            self.assertTrue(only_emoji(text),text)
+        for text in ('这是什么？🐟', '1', '[教程]', '[图片表情] 怎么安装？'):
+            self.assertFalse(only_emoji(text),text)
+        for cid in (21,22):
+            row=self.row(cid,20)
+            row['text']='[图片表情]'
+            self.view.collect(row)
+        self.row(23,80,21)
+        self.guard.handle=Mock()
+        self.guard.inspect(self.view,self.cfg,'作品')
+        self.guard.handle.assert_not_called()
+        with closing(self.guard.db()) as db:
+            self.assertEqual([tuple(r) for r in db.execute('SELECT cid,state,receipt FROM replies ORDER BY cid')],
+                             [('21','confirmed','23'),('22','skipped','')])
