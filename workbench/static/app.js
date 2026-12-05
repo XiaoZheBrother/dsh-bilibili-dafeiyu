@@ -2,8 +2,10 @@ const $=s=>document.querySelector(s);
 const names={explore:'探索手记',learn:'学习笔记',review:'作品复盘',memory:'记忆整理'};
 const tabs={interests:['HER CURIOSITIES','最近惦记的事'],artifacts:['LITTLE EXPERIENCES','经历慢慢变成故事'],publications:['HER CREATIONS','留在世界里的作品'],memories:['THE MEMORY BOX','那些没有忘掉的小事']};
 let interactionType='all';
+const platforms={all:'全部平台',bilibili:'B 站',douyin:'抖音'};
+const platformFilter={interactions:'all',publications:'all'};
 const interactionLabels={all:'全部',comment:'评论',reply:'回复',danmaku:'弹幕'};
-Object.assign(tabs,{interactions:['INTERACTIONS','她在 B 站说过的话'],experiences:['REAL EXPERIENCES','每段经历，都有来处'],relationships:['FAMILIAR FACES','慢慢认识的朋友'],creations:['HER OWN WORDS','想分享，也可以先不发'],operations:['RUNTIME TRAIL','做过什么，哪里停下了']});
+Object.assign(tabs,{interactions:['INTERACTIONS','她说过的话'],experiences:['REAL EXPERIENCES','每段经历，都有来处'],relationships:['FAMILIAR FACES','慢慢认识的朋友'],creations:['HER OWN WORDS','想分享，也可以先不发'],operations:['RUNTIME TRAIL','做过什么，哪里停下了']});
 let data=null,tab='interests',busy=false;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n}
 function date(value){if(!value)return '时间未记录';const d=new Date(typeof value==='number'?value*1000:value);return Number.isNaN(d.valueOf())?'时间未记录':d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
@@ -64,10 +66,18 @@ function render(){if(!data)return;
  const stats=$('#stats');stats.replaceChildren();for(const [name,n] of [['兴趣',interests.length],['手记',data.artifacts.length],['作品',data.publications.length],['记忆',data.memories.length]]){const pill=el('span','stat',name);pill.append(el('strong','',n));stats.append(pill)}
  const cards=$('#cards');cards.replaceChildren();let list=[];
  const filters=$('#interaction-types');
- filters.hidden=tab!=='interactions';
+ filters.hidden=!Object.hasOwn(platformFilter,tab);
+ filters.replaceChildren();
+ if(!filters.hidden){
+   const select=el('select','stat');select.setAttribute('aria-label','来源平台');
+   for(const [key,label] of Object.entries(platforms)){const option=el('option','',label);option.value=key;select.append(option)}
+   select.value=platformFilter[tab];
+   select.onchange=()=>{platformFilter[tab]=select.value;render();filters.querySelector('select').focus()};
+   filters.append(select);
+ }
+ const fromPlatform=x=>platformFilter[tab]==='all'||platformFilter[tab]===x.platform;
  if(tab==='interactions'){
-   const entries=data.interactions?.items||[];
-   filters.replaceChildren();
+   const entries=(data.interactions?.items||[]).filter(fromPlatform);
    for(const [key,label] of Object.entries(interactionLabels)){
      const count=entries.filter(x=>key==='all'||x.kind===key).length;
      const button=el('button','stat',label+' '+count);
@@ -78,11 +88,15 @@ function render(){if(!data)return;
    list=entries.filter(x=>(interactionType==='all'||x.kind===interactionType)&&match(x)).map(x=>{
      const c=el('article','card interaction-card');
      const timing=x.kind==='danmaku'?' · P'+x.page+' · '+Math.floor(x.seconds/60)+':'+String(Math.floor(x.seconds%60)).padStart(2,'0'):'';
-     const when=x.at.length===10?x.at:date(x.at);
-     c.append(el('span','badge',interactionLabels[x.kind]),el('p','interaction-text',x.text));
-     const a=el('a','text-button',x.kind==='danmaku'?'跳到弹幕时间点 ↗':'定位这条'+interactionLabels[x.kind]+' ↗');
+     const when=(x.timeLabel||'')+(x.at?.length===10?x.at:date(x.at));
+     c.append(el('span','badge',platforms[x.platform]+' · '+interactionLabels[x.kind]+(x.nested?' · 楼中楼':'')));
+     if(x.title)c.append(el('h3','',x.title));
+     if(x.sourceText)c.append(el('p','muted',x.sourceName+'：'+x.sourceText));
+     c.append(el('p','interaction-text',x.text));
+     if(x.previous){const history=el('details');history.append(el('summary','','展开前文'),el('p','',x.previous.name+'：'+x.previous.text),el('p','','大肥鱼：'+x.previous.reply));c.append(history)}
+     const a=el('a','text-button',x.platform==='douyin'?'查看原评论 ↗':x.kind==='danmaku'?'跳到弹幕时间点 ↗':'定位这条'+interactionLabels[x.kind]+' ↗');
      a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';
-     c.append(el('small','muted',when+' · '+x.bvid+timing),a);
+     c.append(el('small','muted',when+' · '+(x.bvid||x.work)+timing),a);
      return c;
    });
    for(const warning of data.interactions?.warnings||[])filters.append(el('span','muted',warning));
@@ -90,7 +104,14 @@ function render(){if(!data)return;
  if(tab==='interests')list=interests.filter(match).map((x,i)=>card({title:x.question,body:x.why,badge:({active:'还想弄明白',paused:'先放一放',resolved:'有了一个答案'})[x.status]||'兴趣记录',paused:x.status!=='active',index:i,meta:'延续自 '+date(data.latest.at),action:'看看她怎么想 ↗',onOpen:()=>openDetail({title:x.question,body:x.why+'\n\n她接下来想试：\n'+data.latest.exploration.nextExperiment,at:data.latest.at},'一个持续的问题')}));
  if(tab==='artifacts')list=data.artifacts.filter(match).map((x,i)=>card({title:x.title,body:x.body,badge:names[x.kind]||'手记',index:i,meta:date(x.at),onOpen:()=>openDetail(x,names[x.kind]||'经历手记')}));
  if(tab==='memories')list=data.memories.filter(match).map((x,i)=>card({title:x.title,body:x.body,badge:'保留下来的记忆',index:i,meta:x.truncated?'正文为摘录':'原记录只读展示',onOpen:()=>openDetail(x,'记忆小盒')}));
- if(tab==='publications')list=data.publications.filter(match).map((x,i)=>{const c=card({title:x.title,body:x.description,badge:'已经发布',index:i,meta:`${date(x.created)} · ${x.length||'时长未知'}`,onOpen:()=>openDetail({title:x.title,body:x.description},'作品简介')});const counts=el('p','',`播放 ${x.play??'未知'} · 评论 ${x.comment??'未知'} · 快照 ${date(data.catalogAt)}`);c.append(counts);const a=el('a','text-button','在 B站打开 ↗');a.href='https://www.bilibili.com/video/'+x.bvid+'/';a.target='_blank';a.rel='noopener noreferrer';c.append(a);return c});
+ if(tab==='publications')list=data.publications.filter(fromPlatform).filter(match).map(x=>{
+   const c=el('article','card'),platform=platforms[x.platform];
+   c.append(el('span','badge',platform+' · 已发布'),el('h3','',x.title));
+   if(x.description){const info=el('button','text-button','查看作品简介 ↗');info.onclick=()=>openDetail({title:x.title,body:x.description},'作品简介');c.append(el('p','',shorten(x.description)),info)}
+   c.append(el('small','muted',x.created?date(x.created)+' · '+(x.length||'时长未知'):'记录于 '+date(x.recordedAt)));
+   if(x.platform==='bilibili')c.append(el('p','',`播放 ${x.play??'未知'} · 评论 ${x.comment??'未知'} · 快照 ${date(data.catalogAt)}`));
+   const a=el('a','text-button','在'+platform+'打开 ↗');a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';c.append(a);return c;
+ });
  if(tab==='experiences')list=(data.character?.experiences||[]).filter(match).map((x,i)=>card({...experiencePresentation(x),badge:({'receipt':'发送回执 ≠ 公开可见','model-authored':'观点或自述，非独立核验','partial':'部分资料，非完整观看'})[x.coverage]||'原始记录',index:i,meta:x.occurred?(/^\d{4}-\d{2}-\d{2}$/.test(x.occurred)?'记录日 '+x.occurred:date(x.occurred)):'采集于 '+date(x.captured),onOpen:()=>openDetail({title:x.source,body:x.body+'\n\n来源 ID：'+x.id+'\n哈希：'+x.hash,at:x.captured,truncated:x.truncated},'经历凭据')}));
  if(['relationships','creations'].includes(tab))list=(data.character?.[tab]||[]).filter(match).map((x,i)=>card({title:x.payload.title||(tab==='relationships'?'B 站用户 '+x.subject.replace(/^bilibili:/,''):x.subject),body:x.payload.body||x.payload.observation,badge:tab==='creations'?x.payload.label||({hold:'先不发',draft:'草稿',ready:'待发布确认'})[x.payload.state]||'原稿':'她的观察，不给人贴标签',index:i,meta:date(x.at),onOpen:()=>openDetail({title:x.payload.title||(tab==='relationships'?'B 站用户 '+x.subject.replace(/^bilibili:/,''):x.subject),body:(x.payload.body||x.payload.observation||'')+(x.payload.uncertainty?'\n\n'+x.payload.uncertainty:'')+'\n\n版本：'+x.id,at:x.at},'保留原想法与历史版本')}));
  if(tab==='operations')list=(data.character?.operations||[]).map(operationPresentation).filter(match).map((entry,index)=>card({

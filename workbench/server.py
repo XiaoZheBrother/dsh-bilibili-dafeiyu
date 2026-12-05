@@ -85,6 +85,30 @@ def writing_creations(home):
             except (ValueError,OSError,TypeError,AttributeError):continue
     return rows
 
+def douyin_publications(home,warnings):
+    file=home/'feiyu-runtime/character.sqlite3'
+    works={}
+    if not file.is_file():return []
+    try:
+        with closing(sqlite3.connect(file.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
+            for kind,url,body,at in db.execute("""SELECT kind,source,body,captured FROM experiences
+                    WHERE kind IN ('publication','channel-observation') AND source LIKE 'https://www.douyin.com/video/%'
+                    ORDER BY captured"""):
+                if not re.fullmatch(r'https://www[.]douyin[.]com/video/[1-9][0-9]{0,18}',url):continue
+                try:record=json.loads(body)
+                except ValueError:record={}
+                if not isinstance(record,dict):record={}
+                if kind=='channel-observation' and (record.get('kind')!='works' or record.get('channel')!='douyin'):continue
+                match=re.search(r'《([^》]+)》',body) if kind=='publication' else None
+                title=record.get('title') or (match.group(1) if match else '')
+                item=works.setdefault(url,dict(platform='douyin',url=url,title='抖音作品 '+url.rsplit('/',1)[1],
+                    recordedAt=at,description=''))
+                if title:item['title']=title
+                if kind=='publication':item['recordedAt']=at
+    except sqlite3.Error:warnings.append('抖音作品记录暂时不可读。')
+    return list(works.values())
+
+
 def read_snapshot(home):
     warnings=[];artifacts=[];memories=[];publications=[];queue=[]
     database=home/'agent-growth/growth.sqlite3'
@@ -146,6 +170,15 @@ def read_snapshot(home):
                 if not re.fullmatch(r'BV[0-9A-Za-z]{10}',str(v.get('bvid',''))):continue
                 publications.append({k:v.get(k) for k in ('bvid','title','description','created','length','play','comment')})
         except (OSError,ValueError):warnings.append('投稿快照暂时不可读。')
+    for work in publications:
+        work.update(platform='bilibili',url='https://www.bilibili.com/video/'+work['bvid']+'/')
+    publications.extend(douyin_publications(home,warnings))
+    def work_time(work):
+        value=work.get('created') or work.get('recordedAt')
+        if isinstance(value,(float,int)):return value
+        try:return datetime.fromisoformat(value).timestamp()
+        except (TypeError,ValueError):return 0
+    publications.sort(key=work_time,reverse=True)
     character=character_snapshot(home)
     character['creations']=sorted(character['creations']+writing_creations(home),key=lambda r:r['at'],reverse=True)[:100]
     return {'readOnly':True,'character':character,'capturedAt':datetime.now(timezone.utc).isoformat(),'warnings':list(dict.fromkeys(warnings+character['warnings'])),

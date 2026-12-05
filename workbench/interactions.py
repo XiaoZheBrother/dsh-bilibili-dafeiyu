@@ -1,4 +1,4 @@
-"""Read confirmed Bilibili interactions without exposing raw receipts or account details."""
+"""Read confirmed channel interactions without exposing raw receipts or account details."""
 import json
 import math
 import re
@@ -14,7 +14,7 @@ def comment_row(bv, rid, parent, body, at):
     if not BV.fullmatch(bv) or not re.fullmatch(r"[1-9][0-9]*", str(rid)) or not isinstance(body,str):
         return None
     url = f"https://www.bilibili.com/video/{bv}/?jump_rpid={rid}#reply{rid}"
-    return dict(kind="comment" if str(parent) == "0" else "reply", text=body, bvid=bv, at=at, url=url)
+    return dict(platform="bilibili",kind="comment" if str(parent) == "0" else "reply", text=body, bvid=bv, at=at, url=url)
 
 
 def read_interactions(home):
@@ -24,7 +24,8 @@ def read_interactions(home):
         uid = str(json.loads((home/"bili-duty/feiyu-policy.json").read_text(encoding="utf-8-sig"))["accountUid"])
         if not uid.isdigit(): raise ValueError()
     except (OSError, ValueError, KeyError, TypeError):
-        return {"items": [], "warnings": ["请先绑定账号，再读取互动记录。"]}
+        uid = ""
+        warnings.append("请先绑定 B 站账号，再读取该平台的互动。")
 
     def read_rows(path, sql, parameters=()):
         if not path.is_file():
@@ -42,7 +43,7 @@ def read_interactions(home):
         try:
             result = json.loads(raw)
             reply = result["reply"]
-            if str(reply.get("mid_str") or reply.get("mid")) != uid:
+            if not uid or str(reply.get("mid_str") or reply.get("mid")) != uid:
                 continue
             bv, parent = target.split(":")
             rid = result.get("rpid_str") or reply.get("rpid_str") or result.get("rpid")
@@ -58,7 +59,7 @@ def read_interactions(home):
             for line in archive.read_text(encoding="utf8").splitlines():
                 if not line.strip(): continue
                 record = json.loads(line)
-                if str(record["uid"]) == uid:
+                if uid and str(record["uid"]) == uid:
                     row = comment_row(record["bvid"],record["rpid"],record["parent"],record["text"],record["at"])
                     if row: items.setdefault(row["url"],row)
         except (OSError, TypeError, KeyError, ValueError):
@@ -75,11 +76,29 @@ def read_interactions(home):
             seconds = float(sec)
             if not math.isfinite(seconds) or seconds < 0:raise ValueError()
             url = f"https://www.bilibili.com/video/{bv}/?p={page}&t={seconds:g}&dmid={mid}"
-            items[url] = dict(kind="danmaku",text=body,bvid=bv,at=day,url=url,page=int(page),seconds=seconds)
+            items[url] = dict(platform="bilibili",kind="danmaku",text=body,bvid=bv,at=day,url=url,page=int(page),seconds=seconds)
         except (ValueError,TypeError,KeyError):
             warnings.append("有弹幕回执缺少时间点或分 P。")
+    replies=read_rows(home/"douyin-channel/comment-guard.sqlite3",
+        """SELECT r.account,r.work,r.cid,r.parent,r.name,r.text,r.draft,r.receipt
+           FROM replies r JOIN config c ON c.id=1 AND (c.account=r.account OR (c.account='' AND (SELECT count(DISTINCT account) FROM replies)=1))
+           WHERE r.state='confirmed' AND r.receipt<>''""")
+    recorded={key:(at,body) for key,at,body in read_rows(runtime/"character.sqlite3",
+        "SELECT id,captured,body FROM experiences WHERE kind='interaction' AND id LIKE 'douyin:reply:%'")}
+    predecessors={(account,work,receipt):(name,text,draft) for account,work,cid,parent,name,text,draft,receipt in replies}
+    for account,work,cid,parent,name,text,draft,receipt in replies:
+        if not all(re.fullmatch(r'[1-9][0-9]{0,18}', str(v)) for v in (work,cid,receipt)):
+            continue
+        at,body=recorded.get('douyin:reply:'+receipt,(None,'{}'))
+        try:title=json.loads(body).get('title','')
+        except (ValueError,AttributeError):title=''
+        previous=predecessors.get((account,work,parent))
+        url=f'https://www.douyin.com/video/{work}?comment_id={cid}'
+        items['douyin:'+receipt]=dict(platform='douyin',kind='reply',text=draft,work=work,title=title,
+            at=at,timeLabel='记录于',url=url,sourceName=name,sourceText=text,nested=bool(parent),
+            previous=dict(name=previous[0],text=previous[1],reply=previous[2]) if previous else None)
     def sort_key(row):
         date=row["at"]
-        if len(date)==10:return date
+        if not date or len(date)==10:return date or ""
         return datetime.fromisoformat(date).astimezone().isoformat()
     return {"items": sorted(items.values(),key=sort_key,reverse=True),"warnings":list(dict.fromkeys(warnings))}
