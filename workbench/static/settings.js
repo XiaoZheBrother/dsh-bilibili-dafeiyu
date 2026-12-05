@@ -92,7 +92,7 @@
   if(current.schedule){const reason=make('p',current.schedule.reason);reason.dataset.owner='automation';reason.id='schedule-reason';form.append(reason)}
   const save=make('button','查看修改并保存');save.type='submit';save.textContent='查看本页修改并保存';form.append(save);
   const s=current.status;q('#account-status').textContent=`${s.loggedIn?'已保存登录凭据（不等于已在线验证有效）':'尚未保存登录凭据'} · ${s.running?'正在浏览':s.finalizing?'正在收尾':'当前没有浏览轮运行'} · 今日浏览 ${s.pickedToday??'未知'} 个视频`;
-  const p=current.policies['feiyu-policy.json'],t=current.policies['share-target.json'];q('#policy-status').textContent=`${p?`现有发送总闸：${p.enabled?'开启':'关闭'}，每天最多 ${p.dailyAttempts} 次发送尝试，间隔至少 ${p.minimumIntervalSeconds} 秒。`:'本地发送总闸信息读取失败，请先检查原服务。'} ${t?`选择性分享对象：${t.name}（UID ${t.uid}）。分享对象与值班章程绑定，本页仅展示。`:''} 点赞、收藏、私信保持现有配置，本页不修改。`;
+  const p=current.policies['feiyu-policy.json'],t=current.policies['share-target.json'];q('#policy-status').textContent=`${p?`现有发送总闸：${p.enabled?'开启':'关闭'}，每天最多 ${p.dailyAttempts} 次发送尝试，在别人视频下主动留言间隔至少 300 秒，自有作品回复无需等待。`:'本地发送总闸信息读取失败，请先检查原服务。'} ${t?`选择性分享对象：${t.name}（UID ${t.uid}）。分享对象与值班章程绑定，本页仅展示。`:''} 点赞、收藏、私信保持现有配置，本页不修改。`;
  }
  async function load(){if(loading)return;if((dirty||prefillDirty||mentionsDirty||window.feiyuMediaDirty?.())&&!window.confirm('重新读取会丢弃未保存的修改，继续吗？'))return;setBusy(true);message('正在读取现有鱼塘设置…');try{current=await request('/api/settings');dirty=false;prefillDirty=false;mentionsDirty=false;uncertain=false;draw();show();await window.feiyuMediaReload?.();message(current.notSynced.length?'已读取。部分原鱼塘配置未同步到 DSH，请在原工作台检查。':'已读取当前生效设置。')}catch(e){message(e.message)}finally{setBusy(false)}}
  window.feiyuSettingsOpen=tab=>{show(tab);if(!current)load()};

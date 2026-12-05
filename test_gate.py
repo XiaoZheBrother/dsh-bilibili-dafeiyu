@@ -23,6 +23,13 @@ class GateTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.reserve(bv='BV1234567891',now=self.now+timedelta(seconds=299))
   for i in range(1,20):self.reserve(bv=f'BV{i:010d}',now=self.now+timedelta(seconds=i*300))
   with self.assertRaises(ValueError):self.reserve(bv='BV9999999999',now=self.now+timedelta(seconds=6000))
+ def test_only_proactive_messages_share_the_clock(self):
+  self.reserve(rpid=123,owner='42')
+  self.reserve()
+  self.reserve(rpid=124,owner='42')
+  self.reserve(rpid=125,owner='42',now=self.now+timedelta(seconds=299))
+  with self.assertRaises(ValueError):self.reserve(bv='BVother',now=self.now+timedelta(seconds=299))
+  self.reserve(bv='BVother',now=self.now+timedelta(seconds=300))
  def test_only_own_video_replies(self):
   with self.assertRaises(ValueError):self.reserve(rpid=123,owner='17')
   self.reserve(rpid=123,owner='42')

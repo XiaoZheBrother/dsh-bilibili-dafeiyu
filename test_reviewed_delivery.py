@@ -96,9 +96,31 @@ class ReviewedDelivery(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.log.call_args.args[0]["ok"])
         self.assertEqual(self.post.await_count, 6)
 
+    async def test_rewrite_needs_its_own_approval_and_receipt(self):
+        for enabled in (True, False):
+            target = 20 if enabled else 21
+            root = 0 if enabled else 10
+            self.write("comment-prefill.json", {"enabled": enabled, "prefix": "照常表达"})
+            self.post.return_value = {"rpid": 500 + target, "root": root or target, "parent": target}
+            review = AsyncMock(side_effect=[False, True])
+            retry = AsyncMock(return_value="这次修好桥啦。")
+            wrapped = comment_prefill.reviewable(self.send, self.duty, AsyncMock(return_value="原稿"), review, retry)
+            result = json.loads(await wrapped(BV, "原稿", target, root))
+            self.assertTrue(result["success"])
+            self.assertEqual(self.post.await_args.kwargs["text"], "这次修好桥啦。")
+            self.assertEqual((review.await_count, retry.await_count), (2,1))
+
+    async def test_unapproved_revision_can_retry_and_is_never_sent(self):
+        wrapped = comment_prefill.reviewable(self.send, self.duty, AsyncMock(return_value="原稿"),
+                                              AsyncMock(return_value=False), AsyncMock(return_value="第二稿"))
+        for _ in range(2):
+            self.assertEqual(json.loads(await wrapped(BV, "原稿",20))["status"], "revision_pending")
+        self.assertFalse((self.duty/"guard-holds"/"20").exists())
+        self.post.assert_not_awaited()
+
     async def test_rejection_and_queue_change(self):
-        reject = comment_prefill.reviewable(self.send, self.duty, AsyncMock(return_value="草稿"), AsyncMock(return_value=False))
-        self.assertEqual(json.loads(await reject(BV,"草稿",20))["status"], "draft_not_approved")
+        reject = comment_prefill.reviewable(self.send, self.duty, AsyncMock(return_value="草稿"), AsyncMock(return_value=False), AsyncMock(return_value="SKIP"))
+        self.assertEqual(json.loads(await reject(BV,"草稿",20))["status"], "skipped_by_terra")
         async def changed(*_):
             self.write("guard-queue.json", {"items": []})
             return True

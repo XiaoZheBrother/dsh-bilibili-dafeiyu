@@ -1042,9 +1042,10 @@ def feiyu_reserve(db, policy, bvid, rpid, owner, account, text, now=None, *, inv
             raise ValueError(f'北京时间当天已达 {daily_limit} 条发送尝试上限')
         if rpid == 0 and conn.execute("SELECT count(*) FROM sends WHERE day=? AND target LIKE '%:0'", (day,)).fetchone()[0] >= 20:
             raise ValueError('当天主动新评论已达 20 条上限')
-        latest = conn.execute('SELECT MAX(ts) FROM sends').fetchone()[0]
-        if latest is not None and clock.timestamp()-latest < 300:
-            raise ValueError('两次公开发送至少间隔 5 分钟')
+        if rpid == 0:
+            latest = conn.execute("SELECT MAX(ts) FROM sends WHERE target LIKE '%:0'").fetchone()[0]
+            if latest is not None and clock.timestamp()-latest < 300:
+                raise ValueError('两次主动留言至少间隔 5 分钟')
         conn.execute('INSERT INTO sends VALUES (?,?,?,?,?)',(target,day,clock.timestamp(),'reserved',None))
         conn.execute('COMMIT')
         return target

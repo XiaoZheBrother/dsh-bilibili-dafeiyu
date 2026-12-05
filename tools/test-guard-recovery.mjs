@@ -13,14 +13,13 @@ try {
   const insert = ledger.prepare("INSERT INTO sends VALUES (?, '2026-11-20', 1000, ?)")
   for (const [id, state] of [[1,'sent'],[2,'reserved'],[0,'sent']]) insert.run('BV1gusY6kEt5:'+id,state)
   assert.deepEqual([...reservedReplies(file)].sort(), ['1','2'])
-  assert.equal(guardSendReady(file,'2026-11-20',1299999),false)
-  assert.equal(guardSendReady(file,'2026-11-20',1300000),true)
+  assert.equal(guardSendReady(file,'2026-11-20'),true) // replies remain eligible immediately after a send
   for(let i=3;i<20;i++) insert.run('BV1gusY6kEt5:'+i,'sent')
-  assert.equal(guardSendReady(file,'2026-11-20',1400000),false)
+  assert.equal(guardSendReady(file,'2026-11-20'),false)
   writeFileSync(join(dir, 'feiyu-policy.json'), JSON.stringify({ dailyAttempts: 40 }))
-  assert.equal(guardSendReady(file,'2026-11-20',1400000),true)
+  assert.equal(guardSendReady(file,'2026-11-20'),true)
   for(let i=20;i<40;i++) insert.run('BV1gusY6kEt5:'+i,'reserved')
-  assert.equal(guardSendReady(file,'2026-11-20',1400000),false)
+  assert.equal(guardSendReady(file,'2026-11-20'),false)
   ledger.close()
 } finally { rmSync(dir,{recursive:true}) }
 

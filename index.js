@@ -2048,15 +2048,21 @@ const pondAccount = async () => {
       if (terraBatch?.length) {
         // Only actual failed Bilibili sends consume a delivery attempt. An
         // unavailable model or an interrupted drafting pass has sent nothing.
-        const failures = new Set(readGuardLog(500)
+        const events = readGuardLog(500).filter(e => Number(e.ts) >= startedMs)
+        const revisions = new Set(events.filter(e => e.type === 'revision_pending').map(e => String(e.rpid)))
+        const failures = new Set(events
           .filter(e => e.type === 'reply' && e.ok === false && Number(e.ts) >= startedMs)
           .map(e => String(e.rpid)))
         const state = readGuard()
         for (const {rpid} of terraBatch) {
           const item = state.pending[String(rpid)]
+          if (item && revisions.has(String(rpid))) {
+            item.reviewRetries = (item.reviewRetries || 0) + 1
+            item.reviewAfter = Date.now() + Math.min(360, 10 * 2 ** (item.reviewRetries - 1)) * 60_000
+          }
           if (item && failures.has(String(rpid))) item.n = (item.n || 0) + 1
         }
-        if (failures.size) saveGuard(state)
+        if (failures.size || revisions.size) saveGuard(state)
       }
       const tookSec = Math.round((Date.now() - startedMs) / 1000)
       dutyRun = null
@@ -2608,11 +2614,13 @@ const pondAccount = async () => {
       const k = String(it?.rpid || '')
       if (it.invited && !(Number(g.external[String(it.uid)]) > 0 && it.ctime >= g.external[String(it.uid)])) continue
       if (!k || usedRpid.has(k)) continue
-      if (ledger.has(k) || (/^[1-9]\d*$/.test(k) && existsSync(join(stateDir, 'guard-holds', k)))) {
+      const hold = /^[1-9]\d*$/.test(k) && join(stateDir, 'guard-holds', k)
+      if (ledger.has(k) || (hold && existsSync(hold) && readFileSync(hold, 'utf8').trim() !== 'draft_not_approved')) {
         delete st.pending[k]
         continue
       }
       const p = st.pending[k]
+      if (p?.reviewAfter > Date.now()) continue
       if (p && p.n >= MAX_TRY) { delete st.pending[k]; gaveUp++; continue }
       usedRpid.add(k)
       ordered.push(it)
@@ -2628,7 +2636,7 @@ const pondAccount = async () => {
       const p = st.pending[k]
       /* 条目细节跟着 pending 一起存：清单文件会被提示词构建删掉，挂了就只剩这个能还原 */
       st.pending[k] = {
-        at: nowIso, n: p?.n || 0,
+        at: nowIso, n: p?.n || 0, reviewRetries: p?.reviewRetries || 0,
         item: { kind: t.kind, previous: t.previous, question: t.question, invited: t.invited === true, ctime: t.ctime, bvid: t.bvid, rpid: t.rpid, uid: t.uid, uname: t.uname, text: String(t.text || '').slice(0, 300), root: Number(t.root) || 0 },
       }
     }

@@ -138,7 +138,7 @@ python "$plugin/workbench/server.py" --home "$env:DSH_HOME" --port 3087
 
 ## 按需开启
 
-- **评论和弹幕。** 初始化时，`DSH_HOME/bili-duty/feiyu-policy.json` 中的 `enabled` 为 `false`。核对其中的 `accountUid` 并决定允许角色公开互动后，将 `enabled` 设为 `true`，再在「设置 → 自动任务」开启浏览，在「设置 → 互动」配置普通评论、评论守护或自动弹幕。普通评论和回复共用每天最多 20 次尝试的额度，同一目标最多一次，两次公开评论至少间隔 5 分钟。弹幕单独计数。
+- **评论和弹幕。** 初始化时，`DSH_HOME/bili-duty/feiyu-policy.json` 中的 `enabled` 为 `false`。核对其中的 `accountUid` 并决定允许角色公开互动后，将 `enabled` 设为 `true`，再在「设置 → 自动任务」开启浏览，在「设置 → 互动」配置普通评论、评论守护或自动弹幕。普通评论和回复共用每天最多 20 次尝试的额度，同一目标最多一次，在别人视频下连续主动留言至少间隔 5 分钟。自己作品下的短评和楼中楼追问可连续回复；草稿复核未通过时由 Terra 选择改写或跳过，收到匹配原楼层的发送回执才计为已回复。弹幕单独计数。
 - **统一推理前缀。** 在「设置 → 表达 → 大肥鱼的推理前缀」选择开关和填充词。支持当前 api.deepseek.com 官方 DeepSeek 调用链路（不自动覆盖自定义网关）；主对话与工具任务保留工具流程，最后对外表达单独定稿，写稿和评论沿用同一设置。游戏结构化操作计划不改写，面向观众的文字回复单独处理。每次请求读取配置，可能增加 Token 和延迟；独立直播插件需使用已接入同一配置的版本。
 - **学习、选题与复盘。** 在同一个 `web` profile 安装 [dsh-agent-growth v0.3.0](https://github.com/XiaoZheBrother/dsh-agent-growth/releases/tag/v0.3.0)，使用宿主模型。将成长插件数据目录设为 `DSH_HOME/agent-growth`，时区用 `Asia/Shanghai`，每日预算设为 5，开启 `autoRun`、关闭 `memoryReview`。再到 `DSH_HOME/feiyu-runtime/config.json` 将 `growthOwner` 设为 `runtime`，`memoryName` 填自己的 Soul 角色名，重启 DSH。
 - **投稿与弹幕工具。** 这两项复用 [bili-cli](https://github.com/kukemc/bili-cli) 和角色已绑定的账号。在设好 `DSH_HOME` 的窗口，用已安装的 Python 3.11+ 和 Git 运行以下命令。
