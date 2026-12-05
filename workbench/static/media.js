@@ -58,6 +58,13 @@
     } catch (err) {config.querySelector('output').textContent = err.message;}
     finally {window.feiyuSettingsSetBusy?.(false);config.querySelector('fieldset').disabled=false;}
   };
+  const platform = q('#publish-platform');
+  function showPlatform() {
+    q('#publish-bilibili').hidden = platform.value !== 'bilibili';
+    q('#publish-douyin').hidden = platform.value !== 'douyin';
+  }
+  platform.addEventListener('change', showPlatform);
+  showPlatform();
   const mode = upload.elements.publishMode, schedule = upload.elements.scheduledAt;
   const displayTime = value => value.replace('T', ' ') + '（北京时间）';
   function syncSchedule() {

@@ -8,7 +8,7 @@
  ['peakValleyOnly','自动任务仅在谷时启动','bool'],['peakPeriods','峰时时段（每行 HH:MM-HH:MM，支持跨午夜）','text'],['peakWeekdays','峰时适用星期（1 为周一、7 为周日，逗号分隔）','text'],['peakOffDates','全天谷时例外日期（每行 YYYY-MM-DD，可填法定节假日）','text']]],
  ['评论与互动',[
  ['autoComment','允许普通评论','bool'],['circleMode','仅在 UP 主明确邀请时参与（与普通评论互斥）','bool'],['commentPerRound','每轮评论上限','number',0,20],['replyToComments','允许浏览轮回复楼中楼','bool'],['replyPerRound','每轮楼中楼回复上限','number',1,10]]],
- ['评论区守护',[
+ ['B 站评论巡检',[
  ['guardOn','守护评论区','bool'],['guardCodex','评论巡检与自动值班使用 Codex Terra（失败跳过；关闭后使用 DSH 线路，下轮生效）','bool'],['guardOwnAll','自己视频下无需 @ 也回复','bool'],['guardScope','守护最近几条视频','number',1,10],['guardDailyCap','守护每天回复上限（仍受总发送硬上限约束）','number',0,500],['guardPerRound','守护每轮回复上限','number',1,20],['guardPollMinutes','扫描间隔（分钟）','number',1,120],['guardWhitelist','普通守护 @ 通知名单 UID','text'],['guardEmoji','允许回复使用表情','bool'],['guardTone','守护表达补充','text']]],
  ['高级设置',[
  ['dutyProvider','模型线路 ID（留空跟随宿主）','text'],['dutyModel','模型名称（留空跟随默认）','text'],['preferSubtitle','字幕优先','bool'],['subtitleProbeMax','每轮最多查几条字幕','number',1,10],['transcribe','允许本地转写','bool'],['transcribePerDay','每日最多转写次数','number',0,50],['asrModel','本地转写模型','text']]]
@@ -21,12 +21,12 @@
  function changes(tab){const patch={};if(!current)return patch;for(const [key,,type] of fields){const input=q('#settings-form').elements.namedItem(key);if(input&&(!tab||ownerOf(key)===tab)){const value=inputValue(input,key,type);if(JSON.stringify(value)!==JSON.stringify(current.config[key]))patch[key]=value}}return patch}
  function badges(){dirty=Object.keys(changes()).length>0;document.querySelectorAll('[data-settings-tab]').forEach(b=>{const tab=b.dataset.settingsTab;const changed=Object.keys(changes(tab)).length>0||(tab==='expression'&&prefillDirty)||(tab==='interaction'&&(mentionsDirty||window.feiyuMediaDirty?.()));b.classList.toggle('has-draft',changed);b.dataset.dirty=String(changed);b.title=changed?'有未保存修改':''})}
  window.feiyuSettingsBadges=badges;
- function show(tab=active){active=tab;for(const [id,owner] of [['login-start','account'],['account-status','account'],['douyin-channel','account'],['policy-status','interaction'],['danmaku-form','interaction'],['mentions-form','interaction'],['prefill-form','expression']])q('#'+id).hidden=owner!==tab;document.querySelectorAll('#settings-form [data-owner]').forEach(e=>{e.hidden=e.dataset.owner!==tab;if(e.tagName==='FIELDSET')e.disabled=loading||e.hidden});q('#settings-form').hidden=!['automation','interaction','expression','advanced'].includes(tab);badges()}
+ function show(tab=active){active=tab;for(const [id,owner] of [['login-start','account'],['account-status','account'],['douyin-channel','account'],['dy-patrol','interaction'],['policy-status','interaction'],['danmaku-form','interaction'],['mentions-form','interaction'],['prefill-form','expression']])q('#'+id).hidden=owner!==tab;document.querySelectorAll('#settings-form [data-owner]').forEach(e=>{e.hidden=e.dataset.owner!==tab;if(e.tagName==='FIELDSET')e.disabled=loading||e.hidden});q('#settings-form').hidden=!['automation','interaction','expression','advanced'].includes(tab);badges()}
  let current=null,dirty=false,loading=false,pending=null,uncertain=false;
  function setBusy(value){loading=value;q('#settings-page').querySelectorAll('fieldset,#settings-form button').forEach(e=>e.disabled=value||(e.tagName==='FIELDSET'&&e.hidden));q('#settings-reload').disabled=value;q('#login-start').disabled=value;}
  window.feiyuSettingsBusy=()=>loading;window.feiyuSettingsSetBusy=setBusy;
  const message=t=>q('#settings-message').textContent=t;
- async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||''};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
+ async function request(path,body){const options={cache:'no-store'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-Studio-CSRF':current?.csrf||(await request('/api/settings')).csrf};options.body=JSON.stringify(body)}const r=await fetch(path,options);const result=await r.json();if(!r.ok)throw new Error(result.error||'服务暂不可用');return result}
  const dy=q('#douyin-channel'), result=q('#dy-result'), qr=q('#dy-qr');
  async function patrol(action){
    const body={op:'guard-'+action};
@@ -42,7 +42,7 @@
    }catch(e){q('#dy-patrol-status').textContent=e.message}
  }
  q('#dy-patrol').ontoggle=e=>{if(e.target.open)patrol('status')};
- dy.querySelectorAll('[data-patrol]').forEach(b=>b.onclick=()=>patrol(b.dataset.patrol));
+ q('#dy-patrol').querySelectorAll('[data-patrol]').forEach(b=>b.onclick=()=>patrol(b.dataset.patrol));
  const draft=q('#dy-draft'), progress=q('#dy-progress');
  let poll;
  async function creator(data){
