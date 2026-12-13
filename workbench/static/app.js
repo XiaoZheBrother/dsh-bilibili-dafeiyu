@@ -28,6 +28,10 @@ function experiencePresentation(x){
  const titles={report:'一轮浏览后的手记',send:'一条评论的发送记录',growth:'她自己写下的变化',expression:'学到一种说法',browse:'一次浏览留下的记录',interaction:'一次评论区互动',observation:'一次只读观察',catalog:'自己的作品快照',memory:'以前留下的小记忆',tool:({'bili_search':'查了些相关视频','bili_subtitle':'读到的字幕资料','bili_comments':'翻过的评论资料','bili_reply':'评论工具的回执'})[x.source]||'一次工具记录'};
  let title=titles[x.kind]||'一段真实经历',body='记录较长，打开查看原文、来源与阅读范围。';
  try{const r=JSON.parse(x.body);if(x.kind==='growth'){const result=JSON.parse(r.result);title=result.title||title;body=result.body||body}
+ else if(x.kind==='production-lesson'){
+   title=({user_feedback:'你的反馈',character_preference:'她的偏好',observation:'制作观察'})[r.origin]+' · '+r.scope;
+   body=r.text+'\n依据 · '+r.evidence;
+ }
  else if(x.kind==='report')body=r.body;
  else if(x.kind==='send')body=`${r.target} · ${({reserved:'已预约尝试，结果尚未确认',sent:'接口返回成功，公开可见性另行核实',failed:'尝试失败'})[r.state]||r.state}`;
  else if(x.kind==='expression')body=[r.method,r.scenario,r.avoid].filter(Boolean).join('\n');
@@ -106,10 +110,13 @@ function render(){if(!data)return;
  if(tab==='memories')list=data.memories.filter(match).map((x,i)=>card({title:x.title,body:x.body,badge:'保留下来的记忆',index:i,meta:x.truncated?'正文为摘录':'原记录只读展示',onOpen:()=>openDetail(x,'记忆小盒')}));
  if(tab==='publications')list=data.publications.filter(fromPlatform).filter(match).map(x=>{
    const c=el('article','card'),platform=platforms[x.platform];
-   c.append(el('span','badge',platform+' · 已发布'),el('h3','',x.title));
+   const state=x.delivery?.platformState;
+   const label=({public:'有公开记录',scheduled:'已排期',submitted:'已收稿',listed:'作品记录'})[state]||'作品记录';
+   c.append(el('span','badge',platform+' · '+label),el('h3','',x.title));
    if(x.description){const info=el('button','text-button','查看作品简介 ↗');info.onclick=()=>openDetail({title:x.title,body:x.description},'作品简介');c.append(el('p','',shorten(x.description)),info)}
    c.append(el('small','muted',x.created?date(x.created)+' · '+(x.length||'时长未知'):'记录于 '+date(x.recordedAt)));
-   if(x.platform==='bilibili')c.append(el('p','',`播放 ${x.play??'未知'} · 评论 ${x.comment??'未知'} · 快照 ${date(data.catalogAt)}`));
+   if(x.platform==='bilibili'&&x.play!=null)c.append(el('p','',`播放 ${x.play??'未知'} · 评论 ${x.comment??'未知'} · 快照 ${date(data.catalogAt)}`));
+   if(x.delivery)c.append(deliveryPanel(x));
    const a=el('a','text-button','在'+platform+'打开 ↗');a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';c.append(a);return c;
  });
  if(tab==='experiences')list=(data.character?.experiences||[]).filter(match).map((x,i)=>card({...experiencePresentation(x),badge:({'receipt':'发送回执 ≠ 公开可见','model-authored':'观点或自述，非独立核验','partial':'部分资料，非完整观看'})[x.coverage]||'原始记录',index:i,meta:x.occurred?(/^\d{4}-\d{2}-\d{2}$/.test(x.occurred)?'记录日 '+x.occurred:date(x.occurred)):'采集于 '+date(x.captured),onOpen:()=>openDetail({title:x.source,body:x.body+'\n\n来源 ID：'+x.id+'\n哈希：'+x.hash,at:x.captured,truncated:x.truncated},'经历凭据')}));
@@ -123,6 +130,57 @@ function render(){if(!data)return;
  const share=data.latest?.exploration?.share;$('#share').textContent=share?`${share.decision==='hold'?'先不做视频':'有一份素材，想讨论看看'}。${share.reason}`:'没有新的分享判断。';
  $('#latest').hidden=!data.latest;$('#latest').onclick=()=>openDetail(data.latest,'最新探索原稿');
  $('#stamp').textContent=`本地读取 ${date(data.capturedAt)} · 展示最近 ${data.limits.artifactWindow} 项任务中的已完成成果`;
+}
+const recovery=new Map();
+function deliveryPanel(work){
+ const d=work.delivery,r=d.replyEvidence;
+ const panel=el('section','delivery');
+ panel.setAttribute('aria-label','作品跟进');
+ const row=(label,text,accent=false)=>{
+   const line=el('div','delivery-row');
+   line.append(el('span','',label),el('span',accent?'delivery-good':'',text));
+   panel.append(line);
+ };
+ if(d.platformState==='scheduled')row('预定公开',date(d.scheduledAt));
+ const memory={waiting:'尚未回读到对应创作记忆',read_back:'已回读 · '+date(d.rememberedAt),not_due:'待确认公开',unknown:'资料暂不可读'};
+ row('创作记忆',memory[d.memory]||'待核对',d.memory==='read_back');
+ const scan={catalog:'已列入清单，待检查',unseen:'未见检查记录',observed:'有互动记录，未见整期检查',scanned:'已检查 · '+date(r?.lastScan),partial:'部分检查未完成 · '+date(r?.lastScan),unknown:'资料暂不可读'};
+ row('评论巡检',(d.guardEnabled===false?'已关闭 · ':'')+(scan[d.scan]||'待核对'),d.scan==='scanned'&&d.guardEnabled!==false);
+ if(r){
+   let summary=r.reply||r.followup?'顶层 '+r.reply+' · 楼中楼 '+r.followup:'暂无回复回执';
+   if(r.pending)summary+=' · 待核对 '+r.pending;
+   row('回复回执',summary);
+ }
+ if(data.canRecoverMemory&&d.memoryRetry){
+   const key=work.platform+':'+d.work;
+   const button=el('button','text-button',d.memory==='read_back'?'核对已记下的回执':'只补记这期');
+   const note=el('small','muted',recovery.get(key)||'');
+   note.setAttribute('role','status');
+   button.disabled=recovery.get(key)==='正在核对…';
+   button.onclick=async()=>{
+     if(!window.confirm('让大肥鱼核对并补记《'+work.title+'》？只操作本地记忆，不会投稿或回复评论。'))return;
+     const update=text=>{recovery.set(key,text);note.textContent=text};
+     button.disabled=true;update('正在核对…');
+     try{
+       const settings=await (await fetch('/api/settings',{cache:'no-store'})).json();
+       if(!settings.csrf)throw new Error('请刷新工作台后重试');
+       const resp=await fetch('/api/publication/memory',{method:'POST',headers:{'Content-Type':'application/json','X-Studio-CSRF':settings.csrf},
+         body:JSON.stringify({platform:work.platform,work:d.work})});
+       const result=await resp.json();
+       if(!resp.ok||result.memory!=='read_back'||result.work!==d.work||result.platform!==work.platform)throw new Error(result.error||'未能核验记忆');
+       recovery.delete(key);
+       d.memory='read_back';d.rememberedAt=result.at;d.memoryRetry=false;
+       render();
+       await refresh();
+     }catch(error){
+       update(error.message||'请刷新核对，原投稿回执保留');
+       button.disabled=false;
+       if(!button.isConnected)render();
+     }
+   };
+   panel.append(button,note);
+ }
+ return panel;
 }
 async function refresh(){if(busy)return;busy=true;$('#refresh').disabled=true;$('#notice').textContent='正在读取本地手记…';
  try{const response=await fetch('/api/snapshot',{cache:'no-store'});if(!response.ok)throw new Error('unavailable');data=await response.json();render();$('#notice').textContent=data.warnings.join(' ');window.dispatchEvent(new Event('feiyu:snapshot'))}catch{$('#notice').textContent=data?'暂时无法刷新，下面保留上次读取的记录。':'暂时读不到本地记录。请确认只读服务已经启动，再点刷新。'}finally{busy=false;$('#refresh').disabled=false;window.dispatchEvent(new Event('feiyu:snapshot'))}

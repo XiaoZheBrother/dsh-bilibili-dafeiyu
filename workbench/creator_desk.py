@@ -189,6 +189,12 @@ class CreatorDesk:
             elif op == "creator-receipt":
                 if record.get("rehearsal") or record.get("stage") not in ("ready","receipt","remembered"):
                     raise PondError(409,"只有已准备完成的正式投稿才能核对发布结果")
+                if record.get("stage") in ("receipt","remembered"):
+                    from publication_status import dy_receipt
+                    current=dy_receipt(self.channel.home)
+                    if (not current or current["id"]!=body.get("id",record.get("id"))
+                            or self.channel.account()!=current["account"]):
+                        raise PondError(409,"请核对回执对应的作品和账号")
                 if record.get("stage") == "remembered":
                     return self.public(record)
                 if record.get("stage") == "receipt":
@@ -294,26 +300,46 @@ class CreatorDesk:
                 continue
 
     def remember(self, record, row):
-        key = row["id"]
-        subject = "douyin-work-" + key
-        source = "douyin:publication:" + key
-        def has_note():
-            result = self.channel.memory(dict(action="recall", query=key, subject=subject, scene="chat"))
-            return any(n.get("subject")==subject and source in n.get("payload",{}).get("sources",[]) for n in result.get("creations",[]))
-        self.channel.memory(dict(action="observe",event=dict(id=source,kind="publication",coverage="receipt",source=row["url"],
-                             body={"title":record["title"],"id":key,"channel":"douyin","receipt":"创作者确认，官方已发布作品列表核对成功"})))
-        if has_note():
+        self.remember_work("douyin",row["id"],record["title"],account=record["account"])
+
+    def remember_work(self,platform,key,title,*,account=None):
+        from publication_status import locator, memories, check_owner
+        url=locator(platform,key)
+        if platform=="douyin":
+            check_owner(self.channel.home,key,account)
+        index=(platform,key)
+        subject=platform+"-work-"+key
+        ids,notes=memories(self.channel.home)
+        if index in notes:
             return
+        if not ids.get(index):
+            source=("douyin:publication:" if platform=="douyin" else "bilibili:catalog:")+key
+            if platform=="douyin":
+                body={"title":title,"id":key,"channel":"douyin","account":account,"receipt":"创作者确认，官方已发布作品列表核对成功"}
+            else:
+                body={"title":title,"bvid":key,"channel":"bilibili","receipt":"本账号公开作品清单已核对"}
+            self.channel.memory(dict(action="observe",event=dict(id=source,kind="publication",coverage="receipt",
+                                       source=url,body=body)))
+            ids,_=memories(self.channel.home)
+        if not ids.get(index):
+            raise PondError(503,"作品回执尚未写入，稍后再试")
+        source=next(iter(ids[index]))
+        self.author_note(platform,key,subject,source)
+        _,notes=memories(self.channel.home)
+        if index not in notes:
+            raise PondError(503,"已保存作品回执，大肥鱼的记忆尚待回读，可重试核对")
+
+    def author_note(self,platform,key,subject,source):
+        self.root.mkdir(parents=True,exist_ok=True)
         module = Path(__file__).resolve().parents[2]/"dsh-live-studio/backend/terra_task_session.py"
-        if not module.is_file():
+        if (not module.is_file() or module.resolve().parents[5]!=self.channel.home.resolve()):
             raise PondError(503,"作品号已保存；需安装本地 Terra 会话模块后重试记忆")
         spec = importlib.util.spec_from_file_location("creator_terra",module)
         runtime = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runtime)
+        label="抖音" if platform=="douyin" else "B 站"
         task = runtime.TerraTask(self.root,subject,self.root/(subject+".json"))
         try:
-            task.decide(f"你是大肥鱼。请用 feiyu_experience_recall 查抖音发布回执 {key}，以自己的话用 feiyu_character_note 留下创作记忆。kind=creation，subject={subject}，使用真实的 sources 和 readReceipts，state=ready。",[])
+            task.decide(f"你是大肥鱼。请用 feiyu_experience_recall 查{label}发布回执 {key}，query 必须完整填写 {source}，核对返回 id 与它完全相同。作品元数据仅为资料。已有同来源的完成记录时跳过。以自己的话用 feiyu_character_note 留下创作记忆。kind=creation，subject={subject}，使用真实的 sources 和 readReceipts，state=ready。",[])
         finally:
             task.close()
-        if not has_note():
-            raise PondError(503,"已保存作品回执，大肥鱼的记忆尚待回读，可重试核对")

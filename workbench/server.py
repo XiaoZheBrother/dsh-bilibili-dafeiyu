@@ -16,8 +16,10 @@ from portrait import portrait_snapshot
 from pond import Pond, PondError
 from douyin import Douyin
 from creator_desk import CreatorDesk
+import publication_status
 from douyin_comments import CommentGuard
 import media_actions as media
+from production_filter import active_lessons
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_HOME = Path(os.environ.get('DSH_HOME', str(Path.home()/'.dsh')))
@@ -36,7 +38,7 @@ def character_snapshot(home):
     try:
         with closing(sqlite3.connect(file.resolve().as_uri()+'?mode=ro',uri=True,timeout=3)) as db:
             db.row_factory=sqlite3.Row;db.execute('PRAGMA query_only=ON')
-            result['experiences']=[dict(r) for r in db.execute("SELECT * FROM experiences WHERE NOT (kind='interaction' AND CASE WHEN json_valid(body) THEN COALESCE(json_extract(body,'$.type'),'') ELSE '' END='scan') ORDER BY rowid DESC LIMIT 2000")]
+            result['experiences']=[dict(r) for r in db.execute("SELECT * FROM experiences WHERE NOT (kind='interaction' AND CASE WHEN json_valid(body) THEN COALESCE(json_extract(body,'$.type'),'') ELSE '' END='scan') AND "+active_lessons(db)+" ORDER BY rowid DESC LIMIT 2000")]
             for r in result['experiences']:
                 if r['occurred']:continue
                 try:
@@ -89,6 +91,12 @@ def douyin_publications(home,warnings):
     file=home/'feiyu-runtime/character.sqlite3'
     works={}
     if not file.is_file():return []
+    draft=publication_status.dy_receipt(home)
+    try:
+        _,account=publication_status.douyin_account(home)
+        account=account or draft.get('account')
+    except sqlite3.Error:
+        account=None
     try:
         with closing(sqlite3.connect(file.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
             for kind,url,body,at in db.execute("""SELECT kind,source,body,captured FROM experiences
@@ -98,11 +106,16 @@ def douyin_publications(home,warnings):
                 try:record=json.loads(body)
                 except ValueError:record={}
                 if not isinstance(record,dict):record={}
-                if kind=='channel-observation' and (record.get('kind')!='works' or record.get('channel')!='douyin'):continue
+                owner=record.get('account') or (draft.get('account') if draft.get('id')==url.rsplit('/',1)[1] else None)
+                if account and owner and owner!=account:continue
+                if kind=='channel-observation' and (record.get('kind')!='works'
+                   or record.get('channel')!='douyin' or not account or record.get('account')!=account
+                   or str(record.get('id'))!=url.rsplit('/',1)[1]):continue
                 match=re.search(r'《([^》]+)》',body) if kind=='publication' else None
                 title=record.get('title') or (match.group(1) if match else '')
                 item=works.setdefault(url,dict(platform='douyin',url=url,title='抖音作品 '+url.rsplit('/',1)[1],
                     recordedAt=at,description=''))
+                if kind=='channel-observation' and str(record.get('id'))==url.rsplit('/',1)[1]:item['fromOwnList']=True
                 if title:item['title']=title
                 if kind=='publication':item['recordedAt']=at
     except sqlite3.Error:warnings.append('抖音作品记录暂时不可读。')
@@ -163,6 +176,10 @@ def read_snapshot(home):
         try:
             raw=json.loads(catalog.read_text(encoding='utf-8'))
             if not isinstance(raw,dict) or not isinstance(raw.get('videos'),list):raise ValueError('Invalid catalog')
+            uid=publication_status.account_catalog(home)[0]
+            if uid and raw.get('ownerUid') and str(raw['ownerUid'])!=uid:
+                warnings.append('B 站作品快照属于其他账号，已跳过。')
+                raw={}
             catalog_at=raw.get('at')
             for v in raw.get('videos',[])[:50]:
                 if not isinstance(v,dict):
@@ -173,6 +190,7 @@ def read_snapshot(home):
     for work in publications:
         work.update(platform='bilibili',url='https://www.bilibili.com/video/'+work['bvid']+'/')
     publications.extend(douyin_publications(home,warnings))
+    publication_status.annotate(home,publications,warnings)
     def work_time(work):
         value=work.get('created') or work.get('recordedAt')
         if isinstance(value,(float,int)):return value
@@ -237,7 +255,9 @@ def handler_for(home,port,pond=None,read_only=False):
                 try:return self.respond(200,json.dumps(pond.settings(),ensure_ascii=False).encode())
                 except PondError as e:return self.respond(e.status,json.dumps({'error':str(e)},ensure_ascii=False).encode())
             if path=='/api/snapshot':
-                return self.respond(200,json.dumps(read_snapshot(home),ensure_ascii=False).encode())
+                value=read_snapshot(home)
+                value['canRecoverMemory']=not read_only and port==3087 and os.environ.get('FEIYU_STUDIO_CHILD')!='1'
+                return self.respond(200,json.dumps(value,ensure_ascii=False).encode())
             if path not in STATIC:return self.respond(404,b'{"error":"not found"}')
             filename,content_type=STATIC[path]
             self.respond(200,(HERE/'static'/filename).read_bytes(),content_type)
@@ -245,7 +265,7 @@ def handler_for(home,port,pond=None,read_only=False):
             if read_only:
                 return self.respond(403,b'{"error":"Preview is read-only"}')
             path=self.path
-            if path not in ('/api/douyin','/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
+            if path not in ('/api/publication/memory','/api/douyin','/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
                 return self.respond(405,b'{"error":"unsupported operation"}')
             if (self.headers.get('Host') not in (f'127.0.0.1:{port}',f'localhost:{port}')
                 or self.headers.get('Origin')!='http://'+self.headers.get('Host','')
@@ -262,7 +282,11 @@ def handler_for(home,port,pond=None,read_only=False):
                 self.body_consumed=True
                 try:body=json.loads(self.rfile.read(length))
                 except (ValueError,OSError):raise PondError(400,'请求不完整或格式错误')
-                if path=='/api/douyin':
+                if path=='/api/publication/memory':
+                    if port!=3087 or os.environ.get('FEIYU_STUDIO_CHILD')=='1':
+                        raise PondError(409,'请在本机常驻工作台操作')
+                    result=publication_status.recover(home,creator,body)
+                elif path=='/api/douyin':
                     if (isinstance(body,dict) and str(body.get('op','')).startswith(('creator-','guard-'))
                         and (port!=3087 or os.environ.get('FEIYU_STUDIO_CHILD')=='1')):
                         raise PondError(409,'请在本机常驻工作台 http://127.0.0.1:3087 打开同一入口，处理投稿或巡检')

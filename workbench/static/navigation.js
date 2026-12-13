@@ -1,6 +1,6 @@
 (() => {
  const q=s=>document.querySelector(s);
- const routes={home:{name:'首页',tabs:[]},interact:{name:'互动',tabs:[['interactions','评论与弹幕'],['relationships','认识的朋友']]},create:{name:'创作',tabs:[['creations','草稿与投稿'],['publications','已发布作品']]},grow:{name:'成长',tabs:[['interests','当前关注'],['proposals','她的提案'],['artifacts','成长手记'],['portrait','记忆画像'],['memories','原文记忆'],['experiences','原始经历']]},live:{name:'直播间',tabs:[]},settings:{name:'设置',tabs:[['account','账号'],['automation','自动任务'],['interaction','互动'],['expression','表达'],['advanced','高级'],['operations','运行诊断']]}};
+ const routes={home:{name:'首页',tabs:[]},interact:{name:'互动',tabs:[['interactions','评论与弹幕'],['relationships','认识的朋友']]},create:{name:'创作',tabs:[['creations','草稿与投稿'],['publications','作品与排期']]},grow:{name:'成长',tabs:[['interests','当前关注'],['proposals','她的提案'],['artifacts','成长手记'],['portrait','记忆画像'],['memories','原文记忆'],['experiences','原始经历']]},live:{name:'直播间',tabs:[]},settings:{name:'设置',tabs:[['account','账号'],['automation','自动任务'],['interaction','互动'],['expression','表达'],['advanced','高级'],['operations','运行诊断']]}};
  let page='home',selected='';
  const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
  function go(p,t){const hash='#/'+p+(t?'/'+t:'');if(location.hash===hash)route();else location.hash=hash}
@@ -8,10 +8,10 @@
  function panel(title,body,p,t,action){const a=make('article',null,'card home-card');a.append(make('h3',title),make('p',body),jump(action||'查看记录 ↗',p,t));return a}
  function home(){const box=q('#home-content'),d=window.feiyuRecords.data;box.replaceChildren();if(!d){box.append(make('p',q('#notice').textContent||'正在读取本地记录…','notice'));return}
   if(d.warnings?.length)box.append(make('p',d.warnings.join(' '),'notice'));
-  const counts=make('div',null,'home-counts');for(const [label,n,p,t] of [['互动记录',d.interactions?.items?.length||0,'interact','interactions'],['已发布',d.publications.length,'create','publications'],['成长手记',d.artifacts.length,'grow','artifacts']])counts.append(jump(label+' · '+n,p,t,'stat'));box.append(counts);
+  const counts=make('div',null,'home-counts');for(const [label,n,p,t] of [['互动记录',d.interactions?.items?.length||0,'interact','interactions'],['作品与排期',d.publications.length,'create','publications'],['成长手记',d.artifacts.length,'grow','artifacts']])counts.append(jump(label+' · '+n,p,t,'stat'));box.append(counts);
   const grid=make('div',null,'home-grid'),interest=d.latest?.exploration?.interests?.[0],pub=d.publications[0],op=d.character?.operations?.[0];
   grid.append(panel('她最近在关注',interest?interest.question:'还没有新的关注记录。','grow','interests','看看她怎么想 ↗'));
-  grid.append(panel('最近的作品',pub?pub.title:'还没有已发布的作品记录。','create','publications','打开作品架 ↗'));
+  grid.append(panel('最近的作品',pub?pub.title:'还没有作品或排期记录。','create','publications','打开作品架 ↗'));
   const messages=d.interactions?.items||[];grid.append(panel('她和大家聊了什么',messages[0]?messages[0].text:'还没有互动记录。','interact','interactions','查看评论与弹幕 ↗'));
   grid.append(panel('最近一次运行记录',op?operationPresentation(op).body:'还没有运行记录。这里不会把历史记录当作实时状态。','settings','operations','查看运行诊断 ↗'));
   box.append(grid,make('p','这里是现有记录的摘要；完整内容、历史版本和来源都保留在对应页面。','home-note'));

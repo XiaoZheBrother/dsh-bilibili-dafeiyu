@@ -175,6 +175,8 @@ class CommentGuard:
         db.execute("""CREATE TABLE IF NOT EXISTS replies(account TEXT,work TEXT,cid TEXT,parent TEXT,name TEXT,
                    text TEXT,state TEXT,draft TEXT DEFAULT '',receipt TEXT DEFAULT '',memorized INTEGER DEFAULT 0,
                    PRIMARY KEY(account,work,cid))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS work_scans(account TEXT,work TEXT,at TEXT,partial INTEGER,
+                   PRIMARY KEY(account,work))""")
         return db
 
     def settings(self):
@@ -249,10 +251,24 @@ class CommentGuard:
                         view.open()
                         if view.owner!=cfg["owner"] or view.nickname!=cfg["nickname"]:raise RuntimeError("创作者中心账号昵称不符")
                         title=work["title"] or page.locator("article").get_by_role("button").last.inner_text(timeout=3500)
+                        before=len(self.errors)
+                        incomplete=self.incomplete(view)
                         self.inspect(view,cfg,title)
+                        if self.settings()==cfg:
+                            self.scanned(account,view.work,incomplete or len(self.errors)>before)
                     finally:page.close()
             finally:ctx.close()
         self.last=("部分楼层待核对 · "+self.errors[0] if self.errors else "已巡检 · "+time.strftime("%H:%M:%S"))
+
+    @staticmethod
+    def incomplete(view):
+        return view.more or any(not view.complete_thread(row) for row in view.rows.values())
+
+    def scanned(self,account,work,partial):
+        from datetime import datetime, timezone
+        with closing(self.db()) as db:
+            db.execute("INSERT OR REPLACE INTO work_scans VALUES(?,?,?,?)",
+                       (account,work,datetime.now(timezone.utc).isoformat(),int(partial)))
 
     def inspect(self,view,cfg,title):
         account=cfg["account"]

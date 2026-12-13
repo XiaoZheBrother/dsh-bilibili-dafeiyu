@@ -2684,14 +2684,14 @@ const pondAccount = async () => {
 
     /* ⑥ 记录：扫了什么、为什么跳过、哪些派出去回了（界面「守护记录」读的就是这份） */
     guardLogAppend({
-      ts: Date.now(), type: 'scan', bvids,
+      ts: Date.now(), type: 'scan', bvids, ownerUid: g.ownerUid,
       scanned: { at: ats.length, comments: cms.length },
       queued: take.length, skip, followups: followups.length, errors: scan?.errors || [],
       daily: { date: daily.date, count: daily.count, cap: g.dailyCap },
     })
     for (const t of take) {
       guardLogAppend({
-        ts: Date.now(), type: 'queue', kind: t.kind, bvid: t.bvid, rpid: t.rpid,
+        ts: Date.now(), type: 'queue', kind: t.kind, bvid: t.bvid, rpid: t.rpid, ownerUid: g.ownerUid,
         uid: t.uid, uname: t.uname, text: String(t.text || '').slice(0, 300),
       })
     }
