@@ -1,6 +1,6 @@
 # dsh-bilibili-dafeiyu
 
-> A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
+> A DeepSeek Harness (DSH) plugin for Bilibili and Douyin account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
 
 DeepSeek Harness plugin documentation. Capabilities and installation limits are version-specific; consult the README and release notes.
 

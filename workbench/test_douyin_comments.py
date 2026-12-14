@@ -19,6 +19,14 @@ class CommentTests(unittest.TestCase):
         self.guard.settings = lambda: self.cfg
         self.guard.errors = []
 
+    def test_renewed_credentials_must_still_match_before_opening_creator_center(self):
+        self.channel.account.side_effect=['account','different']
+        self.channel.run.return_value={'ItemIds':[]}
+        with self.assertRaisesRegex(RuntimeError,'账号'):
+            self.guard.scan()
+        self.channel.run.assert_called_once_with('video','list','--count','10')
+        self.assertEqual(self.channel.account.call_count,2)
+
     def test_empty_list_needs_a_successful_final_page(self):
         response = Mock(url="https://creator.douyin.com/comment/list/")
         for total, more, code, expected in ((1,0,0,False),(0,1,0,False),(0,0,1,False),(0,0,0,True)):

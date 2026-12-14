@@ -2001,6 +2001,24 @@ async def bili_report_read(date: str, page: int = 0) -> str:
     except Exception as exc:return json.dumps({'ok':False,'error':type(exc).__name__})
 
 
+def read_send_budget():
+    """Inspect the same ledger as feiyu_reserve without reserving a send."""
+    policy = json.loads((_DUTY_HOME / "feiyu-policy.json").read_text("utf-8-sig"))
+    limit = policy.get("dailyAttempts", 20)
+    if type(limit) is not int or not 1 <= limit <= 500:
+        raise ValueError("每日公开发送上限配置无效")
+    day = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    db = _DUTY_HOME / "feiyu-sends.sqlite3"
+    conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+    try:
+        total, active = conn.execute("SELECT count(*), count(CASE WHEN target LIKE '%:0' THEN 1 END) FROM sends WHERE day=?", (day,)).fetchone()
+    finally:
+        conn.close()
+    return {"date": day, "enabled": policy.get("enabled") is True,
+            "totalRemaining": max(0, limit - total),
+            "proactiveRemaining": max(0, min(20 - active, limit - total))}
+
+
 @tool()
 async def bili_seen_read(limit_chars: int = 20000) -> str:
     """读判重表 seen.md（返回尾部 limit_chars 个字符，够判重就行）。"""
@@ -2008,9 +2026,13 @@ async def bili_seen_read(limit_chars: int = 20000) -> str:
         f = _DUTY_HOME / "seen.md"
         text = f.read_text(encoding="utf-8") if f.exists() else ""
         n = max(1000, min(int(limit_chars or 20000), 200000))
+        try:
+            budget = read_send_budget()
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            budget = {"available": False}
         return json.dumps({
             "ok": True, "file": str(f), "exists": f.exists(),
-            "chars": len(text), "tail": text[-n:],
+            "chars": len(text), "tail": text[-n:], "sendBudget": budget,
         }, ensure_ascii=False)
     except Exception as e:
         return json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False)

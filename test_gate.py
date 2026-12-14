@@ -5,12 +5,40 @@ from datetime import datetime,timezone,timedelta
 source=Path(__file__).parent/'vendor/bilibili-mcp/mcp_server.py'
 tree=ast.parse(source.read_text(encoding='utf-8'))
 scope={'sqlite3':sqlite3,'datetime':datetime,'timezone':timezone,'timedelta':timedelta}
-exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('feiyu_reserve','feiyu_receipt','external_match')],type_ignores=[]),str(source),'exec'),scope)
+exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('feiyu_reserve','feiyu_receipt','external_match','read_send_budget')],type_ignores=[]),str(source),'exec'),scope)
 
 class GateTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.db=Path(self.tmp.name)/'send.sqlite3';self.policy={'enabled':True,'accountUid':'42','accountName':'测试鱼'};self.now=datetime(2026,11,4,tzinfo=timezone.utc)
  def reserve(self,bv='BV1234567890',rpid=0,owner='17',account='42',policy=None,now=None):return scope['feiyu_reserve'](self.db,policy or self.policy,bv,rpid,owner,account,'普通评论',now or self.now)
+ def test_budget_read_is_not_a_reservation_or_an_interval_override(self):
+  import json
+  self.db=Path(self.tmp.name)/'feiyu-sends.sqlite3'
+  self.now=datetime.now(timezone.utc)
+  scope.update(_DUTY_HOME=self.db.parent,json=json)
+  (self.db.parent/'feiyu-policy.json').write_text(json.dumps(dict(self.policy,dailyAttempts=40)),encoding='utf8')
+  self.reserve()
+  self.reserve(rpid=91,owner='42')
+  before=self.db.read_bytes()
+  for _ in range(2):
+   budget=scope['read_send_budget']()
+   self.assertEqual((budget['totalRemaining'],budget['proactiveRemaining']),(38,19))
+  self.assertEqual(before,self.db.read_bytes())
+  with self.assertRaises(ValueError):self.reserve(bv='BV1234567891',now=self.now+timedelta(seconds=10))
+
+ def test_read_budget_checks_same_policy_as_reservation(self):
+  import json
+  self.db=Path(self.tmp.name)/'feiyu-sends.sqlite3'
+  self.now=datetime.now(timezone.utc)
+  scope.update(_DUTY_HOME=self.db.parent,json=json)
+  self.reserve()
+  policy=self.db.parent/'feiyu-policy.json'
+  policy.write_text(json.dumps(self.policy),encoding='utf-8-sig')
+  self.assertEqual(scope['read_send_budget']()['totalRemaining'],19)
+  for value in [True,"30",-1,501]:
+   policy.write_text(json.dumps(dict(self.policy,dailyAttempts=value)),encoding='utf8')
+   with self.assertRaises(ValueError):scope['read_send_budget']()
+
  def test_account_binding_required_and_preserved(self):
   for policy,account in [({'enabled':True},'42'),(self.policy,'43')]:
    with self.assertRaises(ValueError):self.reserve(policy=policy,account=account)

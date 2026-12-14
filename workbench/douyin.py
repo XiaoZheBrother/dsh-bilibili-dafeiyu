@@ -73,11 +73,23 @@ class Douyin:
             raise PondError(502,'抖音 CLI 返回数据格式异常')
         return obj['data']
 
-    def account(self, scope=None):
+    @staticmethod
+    def expired(status):
+        return status.get("token_expired") is True or status.get("credential_status")=="expired"
+
+    def account(self, scope=None, *, before_read=False):
         data = self.run('auth','status')
         if scope and scope in (data.get('missing_scopes') or []):
             raise PondError(409,'抖音账号尚未授权这项功能')
-        if not data.get('open_id') or (data.get('logged_in') is not True and data.get('token_expired') is not True):
+        # Only a scoped read may use an expired identity. The CLI refreshes on
+        # the business request, never on auth status. An expired ticket alone
+        # cannot authorize a write, account binding or a completed login.
+        if not data.get('open_id'):
+            return None
+        if self.expired(data):
+            if not (before_read and scope):
+                return None
+        elif data.get('logged_in') is not True:
             return None
         return hashlib.sha256(str(data['open_id']).encode()).hexdigest()
 
@@ -104,7 +116,7 @@ class Douyin:
             if op in ('login','complete'):
                 if op == 'login':
                     status = self.run('auth','status')
-                    if status.get('logged_in') and status.get('open_id') and not status.get('token_expired') and not status.get('reauthorization_required'):
+                    if status.get('logged_in') and status.get('open_id') and not self.expired(status) and not status.get('reauthorization_required'):
                         return {'connected': True}
                     data = self.run('auth','login','--begin','--force')
                 else:
@@ -116,7 +128,7 @@ class Douyin:
                     return {'qr':'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode(),'expiresAt':data.get('expires_at'),'connected':False}
                 return {'connected':bool(self.account())}
             scope={'works':'user.video.list.info','favorites':'user.video.engagement.records','text':'user.video.engagement.records'}.get(op)
-            account=self.account(scope)
+            account=self.account(scope,before_read=True)
             if op=='status':
                 return {'connected':bool(account)}
             if not account:
@@ -128,7 +140,7 @@ class Douyin:
                 if any(x is None for x in items):
                     raise PondError(502,'有作品缺少可验证的编号，本次没有写入记忆')
                 if self.account(scope)!=account:
-                    raise PondError(409,'抖音账号已经切换，请重新读取')
+                    raise PondError(409,'抖音授权或账号已变化，请核对后重新读取')
                 for row in items:
                     event={'channel':'douyin','account':account,'kind':op,**row}
                     signature=hashlib.sha256(json.dumps(event,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
@@ -146,6 +158,6 @@ class Douyin:
                 if not isinstance(value,str) or not value.strip():
                     raise PondError(502,'此作品没有可读取的文本')
                 if self.account(scope)!=account:
-                    raise PondError(409,'抖音账号已经切换，请重新读取')
+                    raise PondError(409,'抖音授权或账号已变化，请核对后重新读取')
                 return {'text':value[:24000]}
             raise PondError(400,'未知渠道操作')

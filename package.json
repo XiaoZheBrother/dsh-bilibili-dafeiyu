@@ -1,6 +1,6 @@
 {
   "name": "dsh-bilibili-dafeiyu",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "description": "让你的大肥鱼 / Agent 管理 B 站与抖音的作品、互动、投稿和可溯源的共享记忆。",
   "keywords": [
     "dsh",
@@ -50,6 +50,9 @@
     "vendor/bilibili-mcp/*.txt",
     "vendor/bilibili-mcp/LICENSE",
     "docs/agent-guide.md",
+    "docs/workbench.md",
+    "docs/peak-schedule.md",
+    "docs/attention-lifecycle.md",
     "llms.txt",
     "docs/memory-retrieval.md"
   ],

@@ -229,15 +229,18 @@ class CommentGuard:
             self.channel.creator_browser.release()
 
     def scan(self):
-        from playwright.sync_api import sync_playwright
         cfg=self.settings()
         account=cfg["account"]
-        if self.channel.account("user.video.list.info")!=account:raise RuntimeError("抖音授权账号已变化")
+        if not account or self.channel.account("user.video.list.info",before_read=True)!=account:raise RuntimeError("抖音授权账号需要核对")
         works=[projection(x) for x in object_rows(self.channel.run("video","list","--count","10"))]
+        # The list request may have renewed an expired ticket. Verify the
+        # resulting signed-in identity before reading any comment or receipt.
+        if self.channel.account("user.video.list.info")!=account:raise RuntimeError("抖音续期后账号需要核对")
         if not works:
             self.last="暂无作品"
             return
         self.errors=[]
+        from playwright.sync_api import sync_playwright
         self.last="正在检查作品评论"
         with sync_playwright() as pw:
             ctx=pw.chromium.launch_persistent_context(str(self.root/"creator/browser"),channel="msedge",headless=True)

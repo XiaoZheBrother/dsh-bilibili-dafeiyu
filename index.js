@@ -3767,7 +3767,7 @@ const pondAccount = async () => {
     if (req.method === 'POST' && path === '/api/bili-pond/upgrade') return sendJson(res, 409, { ok: false, error: '大肥鱼运行核心由本地维护，请勿覆盖安装上游鱼塘。' })
 
     // 「检查更新」：⚠️ 只在用户点按钮时才联网（不偷偷发请求 ✓），结果缓存一天 ✓
-    if (req.method === 'GET' && path === '/api/bili-pond/update') return sendJson(res, 200, {ok:true,current:'0.1.0',latest:'0.1.0',hasNew:false,selfUpgrade:false,page:'',managed:true})
+    if (req.method === 'GET' && path === '/api/bili-pond/update') return sendJson(res, 200, {ok:true,current:myVersion(),latest:myVersion(),hasNew:false,selfUpgrade:false,page:'',managed:true})
 
     // 「测一下」：真跑一次，回答"能不能用"
     if (req.method === 'POST' && path === '/api/bili-pond/check') {

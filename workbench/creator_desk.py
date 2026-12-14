@@ -75,6 +75,17 @@ def wait_cover_preview(dialog,path):
     raise RuntimeError("预览与所选封面尚未一致：" + path.name + " " +str(seen)[:600])
 
 
+def description_lines(text):
+    # Slate emits zero-width caret markers and extra blank lines between blocks.
+    text = text.replace("\u200b", "").replace("\xa0", " ")
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def check_description(editor, expected):
+    if description_lines(editor.inner_text()) != description_lines(expected):
+        raise RuntimeError("作品简介的正文或分段与草稿不一致")
+
+
 def fill_form(page, paths, title, description, nickname, progress):
     from playwright.sync_api import expect
     page.set_default_timeout(15000)
@@ -103,15 +114,18 @@ def fill_form(page, paths, title, description, nickname, progress):
     desc = page.locator('[contenteditable=true]').filter(visible=True).first
     desc.fill(description)
     expect(title_box).to_have_value(title)
-    expect(desc).to_have_text(description)
+    check_description(desc, description)
     progress("正在设置双封面")
     intro = page.get_by_role("button",name="我知道了",exact=True)
     if intro.is_visible():
         intro.click()
     page.get_by_text("选择封面",exact=True).first.click()
     dialog = page.locator(".dy-creator-content-modal").filter(visible=True).first
-    for tab, path in zip(["设置竖封面", "设置横封面"], paths[1:]):
-        dialog.get_by_text(tab, exact=True).first.click()
+    for orientation, path in [("横", paths[2]), ("竖", paths[1])]:
+        preview = dialog.get_by_text(orientation + "封面预览", exact=False).filter(visible=True).first
+        if not preview.is_visible():
+            dialog.get_by_role("button", name="设置" + orientation + "封面", exact=True).click()
+        expect(preview).to_be_visible()
         slot = dialog.locator(".semi-upload:has(.semi-upload-drag-area-main-text) input[type=file]").first
         slot.set_input_files(str(path))
         wait_cover_preview(dialog,path)
@@ -119,7 +133,8 @@ def fill_form(page, paths, title, description, nickname, progress):
     dialog.get_by_role("button", name="完成", exact=True).click()
     dialog.wait_for(state="hidden")
     progress("等待平台封面检测，核对 AI 声明")
-    expect(page.get_by_text(re.compile("^封面(?:效果)?检测通过$")).filter(visible=True).first).to_be_visible(timeout=90000)
+    check = page.get_by_text(re.compile("^封面(?:效果)?检测通过$|^封面边框面积过大$")).filter(visible=True).first
+    expect(check).to_be_visible(timeout=90000)
     expect(page.get_by_text("横/竖双封面缺失",exact=True)).to_be_hidden(timeout=60000)
     ai = page.get_by_text("内容由AI生成", exact=True)
     if not ai.filter(visible=True).count():
@@ -131,8 +146,9 @@ def fill_form(page, paths, title, description, nickname, progress):
         expect(radio).to_be_hidden()
     expect(ai.filter(visible=True).first).to_be_visible()
     expect(title_box).to_have_value(title)
-    expect(desc).to_have_text(description)
+    check_description(desc, description)
     expect(page.get_by_role("button", name="发布", exact=True)).to_be_enabled(timeout=90000)
+    return check.inner_text()
 
 
 class CreatorDesk:
@@ -176,12 +192,12 @@ class CreatorDesk:
                 if not isinstance(nickname,str) or not 1 <= len(nickname.strip()) <= 64:
                     raise PondError(400,"请填写要投稿的抖音账号昵称")
                 paths = prepare_files(self.channel.home / "feiyu-runtime/media-inbox", body)
-                account = self.channel.account("user.video.list.info")
+                account = self.channel.account("user.video.list.info",before_read=True)
                 if not account:
                     raise PondError(409, "请先连接官方 CLI 以便核对作品")
                 record = dict(title=title.strip(), nickname=nickname.strip(), description=desc.strip(), account=account, before=list(self.recent()),
                               rehearsal=body.get("rehearsal") is not False, stage="preparing", message="正在打开抖音创作者中心")
-                if self.channel.account() != account:
+                if self.channel.account("user.video.list.info") != account:
                     raise PondError(409,"建立作品基线时账号发生变化，请重试")
                 save(path, record)
                 self.browser_thread = threading.Thread(target=self.browser, args=(path, paths), daemon=True)
@@ -250,14 +266,14 @@ class CreatorDesk:
                 ctx = pw.chromium.launch_persistent_context(str(self.root/"browser"), channel="msedge", headless=False)
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 try:
-                    fill_form(page,paths,record["title"],record["description"],record["nickname"],update)
+                    cover_status = fill_form(page,paths,record["title"],record["description"],record["nickname"],update)
                 except Exception as exc:
                     (self.root/"last-error.txt").write_text(str(exc)[:2500],"utf8")
                     if not page.is_closed():
                         (self.root/"last-form.txt").write_text(page.locator("body").aria_snapshot()[:18000],"utf8")
                         page.screenshot(path=str(self.root/"last-form.png"))
                     raise
-                update("封面检测通过，AI 声明已核对。" + ("演练结束，未发布。" if record["rehearsal"] else "请在创作者中心核对账号并亲自点击发布。"),"ready")
+                update(f"平台提示：{cover_status}。AI 声明已核对。" + ("演练结束，未发布。" if record["rehearsal"] else "请在创作者中心核对账号并亲自点击发布。"),"ready")
                 if record["rehearsal"]:
                     page.screenshot(path=str(self.root/"last-preview.png"))
                     ctx.close()

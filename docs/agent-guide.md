@@ -1,6 +1,6 @@
-# B 站工作台 / Bilibili Agent Workbench：Agent 接入指南
+# B 站与抖音工作台 · Agent 接入指南
 
-A DeepSeek Harness (DSH) plugin for Bilibili account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
+A DeepSeek Harness (DSH) plugin for Bilibili and Douyin account workflows: video discovery, comment replies, danmaku, publishing, and traceable agent experiences.
 
 ## Agent 接入约定
 
@@ -18,8 +18,8 @@ DSH 0.2.1-rc.5、Node.js 22.19+；基础工作台 Python 3.10+，投稿 Python 3
 ```powershell
 # 升级时填写已有角色的数据目录；首次安装才选择新的目录。
 $env:DSH_HOME = 'D:/my-agent-data'
-$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.4.3.tgz'
-curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.4.3/dsh-bilibili-dafeiyu-0.4.3.tgz' -o $archive
+$archive = Join-Path $env:TEMP 'dsh-bilibili-dafeiyu-0.5.0.tgz'
+curl.exe -fL 'https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.5.0/dsh-bilibili-dafeiyu-0.5.0.tgz' -o $archive
 dsh plugin --profile web add "$archive"
 $plugin = Join-Path $env:DSH_HOME 'profiles/web/node_modules/dsh-bilibili-dafeiyu'
 ```
@@ -31,7 +31,7 @@ node "$plugin/bin/manage.mjs" doctor "$env:DSH_HOME"
 dsh web --port 3086 --no-open
 ```
 
-从 DSH 左侧进入工作台，在账号设置中扫码。不要在宿主已启动工作台时再启动一份独立服务。基础初始化默认关闭自动化；公开互动的启用与额度见 [按需开启](../README.md#按需开启)。
+从 DSH 左侧进入工作台，在账号设置中扫码。需要抖音网页投稿和巡检时，按[抖音接入](workbench.md#抖音)启动一份 3087 工作台。已有常驻实例时直接复用。基础初始化默认关闭自动化；公开互动的启用与额度见 [按需开启](../README.md#按需开启)。
 
 ## 真实接口与最小调用
 

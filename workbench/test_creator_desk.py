@@ -19,6 +19,15 @@ class CreatorReceiptTest(TestCase):
         self.desk.recent = Mock(return_value={"222":{"id":"222","url":"https://www.douyin.com/video/222","title":""}})
         self.desk.remember = Mock()
 
+    def test_douyin_description_preserves_text_and_paragraphs(self):
+        from creator_desk import check_description
+        editor=Mock()
+        editor.inner_text.return_value="第一段\u200b\n\n 第二段\xa0A \n"
+        check_description(editor,"第一段\r\n第二段 A")
+        for changed in ("第一段第二段 A","第一段\n第二段 B","第二段 A\n第一段"):
+            with self.assertRaises(RuntimeError):
+                check_description(editor,changed)
+
     def receipt(self,key="222",matched=False):
         return self.desk.request(dict(op="creator-receipt", id=key, matched=matched))
 
