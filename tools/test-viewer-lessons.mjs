@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { CharacterStore } from '../lib/character-store.mjs'
+import { retryCategory } from '../lib/viewer-study.mjs'
 import { ingest, study, enabled, historical, collectDouyin, stage, drain } from '../lib/viewer-lessons.mjs'
 
 const bv='BV1abcdefgh9', work='7711200011112222333'
@@ -24,6 +25,13 @@ function make(t) {
  return {home,store,file,rows}
 }
 const choice=(a)=>({decisions:a.map(({key})=>({key,tips:[{game:'别的游戏',quote:line,when:'回合提示',expect:'',tags:['回合提示']}]}))})
+test('viewer failure reporting emits safe categories rather than provider content',()=>{
+ assert.equal(retryCategory(new Error('Terra unavailable')),'model')
+ assert.equal(retryCategory(new Error('Incomplete viewer review')),'format')
+ assert.equal(retryCategory(new Error('Terra unavailable: private input')),'unclassified')
+ assert.equal(retryCategory(new Error('__proto__')),'unclassified')
+ assert.equal(retryCategory({code:'ERR_SQLITE_ERROR'}),'database')
+})
 test('staged comments survive catalog delay, write contention and a change of work before commit',async t=>{
  const {store,home,rows,file}=make(t)
  const set=videos=>file('bili-duty/guard-catalog.json',{ownerUid:99,videos})
@@ -116,15 +124,29 @@ test('historical own-work comments only; missing other channel and auth changes 
 test('unfinished classifier or expired ticket never publishes a second version',async t=>{
  const {home,store,rows}=make(t)
  ingest(store,home,{owner:99,bili:[reply,{...reply,rpid:'343'}]})
- await assert.rejects(study(store,home,async a=>choice([a[0],a[0]])),/Unmatched/)
- let stamp=0
+ await assert.rejects(study(store,home,async a=>choice([a[0],a[0]]),{now:()=>0}),/Unmatched/)
+ let stamp=3_600_000
  await assert.rejects(study(store,home,async a=>{
   stamp+=200000
-  await study(store,home,async b=>choice(b),{now:()=>stamp})
+  while((await study(store,home,async b=>choice(b),{now:()=>stamp})).reviewed){}
   return choice(a)
  },{now:()=>stamp}),/Stale/)
  assert.equal(rows().length,2)
- assert.ok(rows('viewer_game_inbox').every(r=>r.attempts===3&&r.state==='candidate'))
+ assert.ok(rows('viewer_game_inbox').every(r=>r.state==='candidate'))
+ assert.deepEqual(rows('viewer_game_inbox').map(r=>r.attempts).sort(),[2,3])
+})
+test('a malformed item in a batch cannot keep a valid peer in the same retry group',async t=>{
+ const {home,store,rows}=make(t)
+ ingest(store,home,{owner:99,bili:[{...reply,text:'一条坏返回'}, {...reply,rpid:'343'}]})
+ const broken=async a=>({decisions:a.map(x=>x.text==='一条坏返回'?{key:x.key,tips:null}:choice([x]).decisions[0])})
+ let now=0
+ const run=()=>study(store,home,broken,{now:()=>now})
+ await assert.rejects(run(),/Unmatched/)
+ now=300000
+ await assert.rejects(run(),/Unmatched/)
+ assert.equal((await run()).candidates,1)
+ assert.equal(rows('viewer_game_inbox').find(x=>x.id.endsWith(':343')).state,'candidate')
+ assert.equal(rows('viewer_game_inbox').find(x=>x.id.endsWith(':123')).state,'new')
 })
 test('unsafe, misplaced or invented quotes fail even if the JSON structure is correct',async t=>{
  const {home,store,rows}=make(t)
@@ -167,11 +189,51 @@ test('an unavailable model leaves the batch retryable, old authorisation cannot 
  const {home,store,file,rows}=make(t)
  store.append({id:'saved',kind:'interaction',source:'guard-log.jsonl',body:{...reply,ownerUid:99,type:'queue'}})
  historical(store,home)
- await assert.rejects(()=>study(store,home,async()=>{throw Error('offline')}))
+ await assert.rejects(()=>study(store,home,async()=>{throw Error('offline')},{now:()=>0}))
  assert.equal(rows().length,0)
  file('bili-duty/feiyu-policy.json',{accountUid:42})
  await study(store,home,()=>assert.fail('wrong owner'))
  file('bili-duty/feiyu-policy.json',{accountUid:99})
  await study(store,home,async a=>choice(a))
+ assert.equal(rows().length,1)
+})
+test('classifier failure delays only its pending floors and never retains their lease',async t=>{
+ const {home,store,rows}=make(t)
+ ingest(store,home,{owner:99,bili:[reply]})
+ let stamp=1000,failed=0
+ const time={now:()=>stamp}
+ const fail=async()=>{failed++;throw Error('private provider error')}
+ for(const wait of [5,10,20,40,60,60]){
+   await assert.rejects(study(store,home,fail,time))
+   const first=rows('viewer_game_inbox').find(v=>v.id.endsWith(':123'))
+   assert.equal(first.state,'new')
+   assert.equal(first.ticket,null)
+   assert.equal(first.untilMs,stamp+wait*60_000)
+   stamp=first.untilMs-1
+   assert.equal((await study(store,home,fail,time)).reviewed,0)
+   if(failed===1){
+     ingest(store,home,{owner:99,bili:[{...reply,rpid:321}]})
+     assert.equal((await study(store,home,async a=>choice(a),time)).candidates,1)
+   }
+   stamp++
+ }
+ assert.equal(failed,6)
+ assert.equal((await study(store,home,async a=>choice(a),time)).candidates,1)
+ assert.equal(rows().length,2)
+ assert.ok(rows('viewer_game_inbox').every(r=>r.state==='candidate' && !r.ticket && !r.untilMs))
+})
+test('a late network failure cannot postpone the new lease owner or a completed result',async t=>{
+ const {home,store,rows}=make(t)
+ ingest(store,home,{owner:99,bili:[reply]})
+ let stamp=0
+ const time={now:()=>stamp}
+ await assert.rejects(study(store,home,async()=>{
+   stamp+=200000
+   assert.equal((await study(store,home,async a=>choice(a),time)).candidates,1)
+   throw Error('lost response')
+ },time))
+ const row=rows('viewer_game_inbox')[0]
+ assert.equal(row.untilMs,0)
+ assert.equal(row.state,'candidate')
  assert.equal(rows().length,1)
 })
