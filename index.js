@@ -6,6 +6,7 @@ import { readOnlyBilibili } from './lib/platform.mjs'
 import { appendReport } from './lib/report-append.mjs'
 import { CharacterStore } from './lib/character-store.mjs'
 import { collectExperiences, curiosityContext } from './lib/experience-adapter.mjs'
+import { launch as studyViewerComments } from './lib/viewer-study.mjs'
 import { Coordinator } from './lib/coordinator.mjs'
 import { installCharacterTools } from './lib/character-tools.mjs'
 import { installChatPortrait } from './lib/chat-portrait.mjs'
@@ -2019,7 +2020,7 @@ const pondAccount = async () => {
       //    中文 / emoji 打进管道会炸（用户反馈过 UnicodeDecodeError），一律按 UTF-8 来
       // ⭐ ELECTRON_RUN_AS_NODE：**桌面版（Electron）里 spawn 出去的 node 必须带这个**，
       //    否则它当成"再开一个 Electron 应用"、什么都不干就以 0 退出（issue #5：0.17 秒、code 0、什么都没做）
-      env: pyEnv({ BILI_DUTY_HOME: stateDir, ...(useTerra(why) ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
+      env: pyEnv({ BILI_DUTY_HOME: stateDir, FEIYU_VIEWER_SCAN:'1', ...(useTerra(why) ? {NODE_USE_ENV_PROXY:'1'} : {}), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
     })
     activeChild = child
     track(new Promise(resolve => child.once('close', () => {
@@ -2583,6 +2584,16 @@ const pondAccount = async () => {
     const seenRpid = new Set()
     const skip = { junk: 0, owner: 0, seen: 0, wl: 0 }   // 只为了记进日志：为什么这条没回
     const followups = Array.isArray(scan?.followups) ? scan.followups : []
+    // Learning owns no reply permissions. Even a floor skipped by the reply policy can carry evidence.
+    try {
+      if(cfg.guardCodex===true)studyViewerComments(join(stateDir,'..'),{
+        owner:g.ownerUid,self:g.selfUid,
+        bili:[...followups,...cms,...(Array.isArray(scan?.observedReplies)?scan.observedReplies:[]),
+              ...ats.map(a=>({...a,mention:true}))].filter(Boolean)
+          .map(({bvid,rpid,uid,text,root,root_id,parent,parent_id,followup,mention})=>
+            ({bvid,rpid,uid,text,root,root_id,parent,parent_id,followup,mention,partial:true}))
+      })
+    }catch{log('观众经验稍后重试，评论巡检照常继续')}
     const inboxIds = new Set(followups.map(row => Number(row.rpid)))
     for (const it of ats) {
       if (inboxIds.has(Number(it.rpid)) && g.ownAll) continue

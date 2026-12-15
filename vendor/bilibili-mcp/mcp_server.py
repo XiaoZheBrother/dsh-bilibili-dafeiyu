@@ -2602,7 +2602,7 @@ async def read_thread_replies(cred, bvids, watermarks):
             if not all((root, parent, source)):
                 continue
             author = notice.get("user") or {}
-            rows.append({"bvid": bv, "ctime": ts, "rpid": source, "root": root,
+            rows.append({"bvid": bv, "ctime": ts, "rpid": source, "root": root, "parent": parent,
                          "uid": int(author.get("mid") or 0), "uname": author.get("nickname", ""),
                          "text": re.sub(r"^回复\s*@[^:：\n]{1,40}\s*[:：]\s*", "", item.get("source_content") or ""),
                          "previous": item.get("target_reply_content") or "",
@@ -2725,6 +2725,7 @@ async def bili_guard_scan(
             })
 
     # ---------- 通道 2：指定视频的新评论 ----------
+    observed_replies = []
     page_limit = max(1, int(max_pages or 1))
     for bvid in (bvids or []):
         # 每个 bvid 单独 try：一个视频 -412 或 bvid 写错，不能把整次扫描打成空结果。
@@ -2752,6 +2753,18 @@ async def bili_guard_scan(
 
                 matched = 0
                 for r in replies:
+                    # Nested previews can change below the top-level watermark.
+                    # They are observations only, never additional reply targets.
+                    for child in r.get("replies") or []:
+                        if not isinstance(child, dict):
+                            continue
+                        observed_replies.append({
+                            "bvid": bvid, "rpid": child.get("rpid"),
+                            "uid": (child.get("member") or {}).get("mid"),
+                            "root": r.get("rpid"), "parent": child.get("parent"),
+                            "text": (child.get("content") or {}).get("message", ""),
+                            "followup": True,
+                        })
                     ctime = int(r.get("ctime") or 0)
                     if ctime <= since_ctime:
                         continue
@@ -2787,6 +2800,7 @@ async def bili_guard_scan(
         "at": at_list,
         "comments": comments,
         "followups": followups, "thread_cursor": thread_cursor,
+        "observedReplies": observed_replies,
         "at_cursor": at_cursor,
         "errors": errors,
     }, ensure_ascii=False)

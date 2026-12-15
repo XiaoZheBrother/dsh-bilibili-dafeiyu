@@ -224,9 +224,25 @@ class CommentGuard:
             self.last="创作者正在投稿，稍后继续巡检"
             return
         try:
-            self.scan()
+            audited=self.scan()
         finally:
             self.channel.creator_browser.release()
+        if audited and (self.channel.home/"feiyu-runtime/viewer-games.json").is_file():
+            threading.Thread(target=self.study,args=(audited,),daemon=True).start()
+
+    def study(self,audited):
+        """Use only observed floors for this verified account. Never share a reply or browser handle."""
+        home=self.channel.home
+        if not (home/"feiyu-runtime/viewer-games.json").is_file():
+            return
+        try:
+            worker=Path(__file__).resolve().parents[1]/"lib/viewer-study.mjs"
+            subprocess.run([shutil.which("node") or "node",str(worker),"--background",str(home)],
+                           input=json.dumps({"douyin":audited},ensure_ascii=False).encode(),
+                           timeout=135,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        except (OSError,subprocess.SubprocessError):
+            pass  # retry from the existing ledger, never from the public post button
 
     def scan(self):
         cfg=self.settings()
@@ -242,6 +258,7 @@ class CommentGuard:
         self.errors=[]
         from playwright.sync_api import sync_playwright
         self.last="正在检查作品评论"
+        observed=[]
         with sync_playwright() as pw:
             ctx=pw.chromium.launch_persistent_context(str(self.root/"creator/browser"),channel="msedge",headless=True)
             try:
@@ -259,9 +276,11 @@ class CommentGuard:
                         self.inspect(view,cfg,title)
                         if self.settings()==cfg:
                             self.scanned(account,view.work,incomplete or len(self.errors)>before)
+                            observed.append(dict(id=work["id"],title=title))
                     finally:page.close()
             finally:ctx.close()
         self.last=("部分楼层待核对 · "+self.errors[0] if self.errors else "已巡检 · "+time.strftime("%H:%M:%S"))
+        return dict(account=account,works=observed)
 
     @staticmethod
     def incomplete(view):

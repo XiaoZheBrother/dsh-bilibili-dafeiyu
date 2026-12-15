@@ -30,7 +30,7 @@ def build(root, encoder=None, max_records=None):
     source=sqlite3.connect((root/'character.sqlite3').as_uri()+'?mode=ro',uri=True)
     count=0; records=0
     with closing(source), closing(index_db(root)) as db:
-        for ident,digest,body in source.execute("SELECT id,hash,body FROM experiences WHERE NOT (kind='interaction' AND CASE WHEN json_valid(body) THEN COALESCE(json_extract(body,'$.type'),'') ELSE '' END='scan') AND "+active_lessons(source)+" ORDER BY rowid DESC"):
+        for ident,digest,body in source.execute("SELECT id,hash,body FROM experiences WHERE kind!='viewer-comment' AND NOT (kind='interaction' AND CASE WHEN json_valid(body) THEN COALESCE(json_extract(body,'$.type'),'') ELSE '' END='scan') AND "+active_lessons(source)+" ORDER BY rowid DESC"):
             if db.execute('SELECT 1 FROM chunks WHERE id=? AND hash=? AND model=? LIMIT 1',(ident,digest,MODEL)).fetchone():continue
             if max_records is not None and records>=max_records:break
             if max_records is not None and len(body)>9600:continue
@@ -55,7 +55,7 @@ def query(root,text):
     with closing(db):
         db.execute('ATTACH DATABASE ? AS archive',((root/'character.sqlite3').as_uri()+'?mode=ro',))
         sql=('SELECT c.id,c.hash,c.offset,c.vector FROM chunks c JOIN archive.experiences '
-             'ON c.id=experiences.id AND c.hash=experiences.hash WHERE c.model=? AND '
+             "ON c.id=experiences.id AND c.hash=experiences.hash WHERE experiences.kind!='viewer-comment' AND c.model=? AND "
              +active_lessons(db,archive=True))
         for ident,digest,offset,raw in db.execute(sql,(MODEL,)):
             v=np.frombuffer(raw,dtype=np.float32);denom=np.linalg.norm(v)*norm
