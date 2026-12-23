@@ -78,6 +78,24 @@
   syncSchedule();
   function invalidate() {preview = null; send.disabled = true; message.textContent = '';}
   upload.oninput = invalidate;
+  const zones = upload.elements.zoneChoice, loadZones = q('#load-zones');
+  zones.addEventListener('change', invalidate);
+  loadZones.onclick = async () => {
+    if (sending || loadZones.disabled) return;
+    invalidate();
+    loadZones.disabled = true;
+    loadZones.textContent = '读取中…';
+    try {
+      const result = await request('/zones',{});
+      for (const item of result.zones) zones.add(new Option(item.name,String(item.id)));
+      loadZones.hidden = true;
+      zones.focus();
+    } catch (err) {
+      loadZones.textContent = '重新读取分区';
+      loadZones.disabled = false;
+      if (!preview && !sending) message.textContent = err.message;
+    }
+  };
   upload.onsubmit = async e => {
     e.preventDefault();
     if (sending) return;
@@ -90,7 +108,11 @@
       const result = await request('/preview',body);
       if (body.publishMode === 'scheduled' && result.scheduledAt !== body.scheduledAt) throw Error('服务端未确认定时时间，请刷新后重新预览');
       preview = {...body,preview:result.preview,zone:result.zone};
-      message.textContent = '投稿到 UID ' + result.uid + ' · ' + (result.zone.zone_name || result.zone.tid_name) + ' · 自制 · 含 AI 生成内容。请核对上方稿件。';
+      const z = result.zone;
+      const label = z.zone_name || '分区 ' + z.zone;
+      const detail = z.tid_name || (z.tid === 17 && z.zone === 1008 ? '单机游戏' : '子分区 ' + z.tid);
+      message.textContent = '投稿到 UID ' + result.uid + ' · ' + label + ' / ' + detail +
+        '（' + result.zoneSource + '） · 自制 · 含 AI 生成内容。请核对上方稿件。';
       if (result.scheduledAt) message.textContent += ' 计划公开：' + displayTime(result.scheduledAt);
       send.disabled = false;
     } catch (err) {message.textContent = err.message;}

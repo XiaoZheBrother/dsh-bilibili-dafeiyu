@@ -55,6 +55,18 @@ class CreatorReceiptTest(TestCase):
         self.assertEqual("remembered", self.receipt()["stage"])
         self.assertEqual(2,self.desk.remember.call_count)
 
+    def test_missing_executable_and_timed_out_turn_still_return_receipt(self):
+        from queue import Empty
+        for failure in (TypeError("missing executable"), Empty()):
+            with self.subTest(error=type(failure).__name__):
+                save(self.path,self.record)
+                self.desk.remember.side_effect=failure
+                with self.assertRaises(PondError) as caught:
+                    self.receipt(matched=True)
+                self.assertEqual(caught.exception.status,503)
+                self.assertEqual(self.desk.request(dict(op="creator-status"))["stage"],"receipt")
+                self.assertEqual(self.desk.request(dict(op="creator-status"))["id"],"222")
+
     def test_longer_title_is_not_the_same_work(self):
         save(self.path,self.record)
         self.desk.recent.return_value["222"]["title"]="本次作品（预告）"

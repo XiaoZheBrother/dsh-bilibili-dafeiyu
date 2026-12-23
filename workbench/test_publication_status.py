@@ -76,7 +76,8 @@ class Evidence(TestCase):
             self.author(*args)
             raise RuntimeError("lost acknowledgement")
         self.creator.author_note.side_effect=lost
-        with self.assertRaises(PondError):recover(self.home,self.creator,self.bili)
+        # Even the first request can verify the recorded note after a lost ACK.
+        self.assertEqual("read_back",recover(self.home,self.creator,self.bili)["memory"])
         self.assertEqual("read_back",recover(self.home,self.creator,self.bili)["memory"])
         self.creator.author_note.assert_called_once()
         with closing(sqlite3.connect(self.runtime/"character.sqlite3")) as db:

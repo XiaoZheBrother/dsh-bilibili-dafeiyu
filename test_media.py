@@ -91,6 +91,55 @@ class MediaTests(unittest.TestCase):
         with patch.object(m,"cli",return_value={"params":{"zone":zone}}):
             with self.assertRaises(m.MediaError): m.submission(self.home,body)
 
+    def test_game_override_is_checked_and_signed(self):
+        folder = Path(m.dashboard(self.home)["inbox"])
+        (folder/"v.mp4").write_bytes(b"video")
+        (folder/"c.png").write_bytes(b"cover")
+        base = dict(video="v.mp4", cover="c.png", title="巴黎历险记", description="游戏", tags=["单机游戏"])
+        def dry(home,args,uid):
+            self.assertEqual(args[0], "--dry-run")
+            def get(key, default):
+                return int(args[args.index(key)+1]) if key in args else default
+            return {"params":{"zone":{"tid":get("--tid",47),"zone":get("--zone",1029)}}}
+        with patch.object(m, "cli", side_effect=dry), patch.object(m,"deliver") as deliver:
+            check = m.submission(self.home,base)
+            self.assertEqual(check["zone"],{"zone":1008,"tid":17})
+            for change in (dict(zoneChoice="platform"),dict(zone={"zone":1029,"tid":47}),dict(zoneChoice="1003")):
+                with self.assertRaises(m.MediaError):
+                    m.submission(self.home,base|check|change,True)
+            deliver.assert_not_called()
+            m.submission(self.home,base|check,True)
+            args = deliver.call_args.args[4]
+            self.assertEqual(args.count("--zone"),1)
+            self.assertEqual(args[args.index("--zone")+1],"1008")
+            self.assertEqual(args[args.index("--tid")+1],"17")
+            self.assertEqual(m.submission(self.home,base|dict(zoneChoice="platform"))["zone"]["zone"],1029)
+            self.assertEqual(m.submission(self.home,base|dict(zoneChoice="1003"))["zone"]["zone"],1003)
+            self.assertEqual(m.submission(self.home,base|dict(tags=["游戏音乐"]))["zone"]["zone"],1029)
+            for invalid in ("--private",{},0,"-2","0",True):
+                with self.assertRaises(m.MediaError):
+                    m.submission(self.home,base|dict(zoneChoice=invalid))
+        with patch.object(m,"cli",return_value={"params":{"zone":{"tid":47,"zone":1029}}}):
+            with self.assertRaises(m.MediaError):
+                m.submission(self.home,base)
+
+    def test_zone_list_and_dry_run_mismatch(self):
+        with patch.object(m,"cli",return_value={"zones":[{"id":1008,"name":"游戏","other":1},{"id":True,"name":"x"}]}) as cli:
+            self.assertEqual(m.zones(self.home),{"zones":[{"id":1008,"name":"游戏"}]})
+            cli.assert_called_once_with(self.home,["upload","zones"])
+        folder = Path(m.dashboard(self.home)["inbox"])
+        (folder/"v.mp4").write_bytes(b"video")
+        (folder/"c.png").write_bytes(b"cover")
+        base = dict(video="v.mp4",cover="c.png",title="试玩",description="",tags=["视频"],zoneChoice="single-player")
+        zone={"zone":1008,"tid":17}
+        with patch.object(m,"cli",return_value={"params":{"zone":zone},"meta":{"human_type2":1029}}):
+            with self.assertRaises(m.MediaError):
+                m.submission(self.home,base)
+        with patch.object(m,"cli",return_value={"params":{"zone":zone}}):
+            first=m.submission(self.home,base)
+            with self.assertRaises(m.MediaError):
+                m.submission(self.home,base|first|{"zoneChoice":"1008"},True)
+
     def test_invalid_schedule(self):
         for value in (None, "", "2026-02-30T12:00", "tomorrow", 1,
                       (m.datetime.now(m.BEIJING)+m.timedelta(days=16)).strftime("%Y-%m-%dT%H:%M")):

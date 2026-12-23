@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -17,6 +17,7 @@ function make(t) {
  const file=(name,obj)=>writeFileSync(join(home,name),JSON.stringify(obj))
  mkdirSync(join(home,'bili-duty'));mkdirSync(join(home,'douyin-channel'))
  file('bili-duty/feiyu-policy.json',{accountUid:99})
+ file('bili-duty/bili_credential.json',{dedeuserid:'44'})
  file('bili-duty/guard-catalog.json',{ownerUid:99,uid:99,videos:[{bvid:bv,title:'初玩别的游戏'}]})
  file('bili-duty/config.json',{guardOn:true,guardCodex:true,mentionUid:99})
  file('feiyu-runtime/viewer-games.json',{enabled:true,aliases:{'测试游戏':['别的游戏']}})
@@ -25,6 +26,17 @@ function make(t) {
  return {home,store,file,rows}
 }
 const choice=(a)=>({decisions:a.map(({key})=>({key,tips:[{game:'别的游戏',quote:line,when:'回合提示',expect:'',tags:['回合提示']}]}))})
+test('foreign accounts cannot stage; narrowing permissions blocks pending extraction',async t=>{
+ const {home,store,file,rows}=make(t)
+ stage(home,{owner:11,bili:[reply]})
+ assert.equal(existsSync(join(home,'feiyu-runtime','viewer-floor-outbox')),false)
+ assert.equal(ingest(store,home,{owner:99,bili:[reply]}),1)
+ file('feiyu-runtime/viewer-games.json',{enabled:true,gameScopeOnly:true})
+ assert.equal((await study(store,home,()=>assert.fail('out of scope'))).reviewed,0)
+ assert.equal(rows('viewer_game_inbox')[0].attempts,0)
+ file('feiyu-runtime/viewer-games.json',{enabled:true,gameScopeOnly:true,aliases:{'测试游戏':['别的游戏']}})
+ assert.equal((await study(store,home,choice)).candidates,1)
+})
 test('viewer failure reporting emits safe categories rather than provider content',()=>{
  assert.equal(retryCategory(new Error('Terra unavailable')),'model')
  assert.equal(retryCategory(new Error('Incomplete viewer review')),'format')
@@ -59,9 +71,13 @@ test('nested archived floors are independent evidence; never reverse a negative 
  for(const owner_mid of [98,99]){
   const comments=[{mid:99,rpid:500,content:'我自己的回复',top_replies:[
    {mid:123,rpid:owner_mid,root:500,parent:450,content:'千万不要在第二回合采矿。'},
+   {mid:44,rpid:443,root:500,parent:450,content:line},
    {mid:125,rpid:444,root:499,parent:450,content:line}]}]
   store.append({id:'tool-'+owner_mid,kind:'tool',source:'bili_comments',body:{arguments:{bvid:bv},result:JSON.stringify({owner_mid,bvid:bv,comments})}})
  }
+ rmSync(join(home,'bili-duty/bili_credential.json'))
+ assert.equal(historical(store,home),0)
+ writeFileSync(join(home,'bili-duty/bili_credential.json'),JSON.stringify({dedeuserid:44}))
  assert.equal(historical(store,home),1)
  await study(store,home,async()=>({decisions:[{key:0,tips:[{game:'别的游戏',quote:'在第二回合采矿'}]}]}))
  const card=JSON.parse(rows()[0].data)

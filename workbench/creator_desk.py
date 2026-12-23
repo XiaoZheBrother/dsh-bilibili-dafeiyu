@@ -44,35 +44,85 @@ def prepare_files(inbox, data):
     return paths
 
 
-def wait_cover_preview(dialog,path):
-    """Check actual pixels of the editor preview; a new URL may only be a loading icon."""
+class CoverNotReady(RuntimeError):
+    pass
+
+
+def wait_cover_preview(dialog, path, timeout=35, *, preview=None):
+    """Require consecutive matches in the editor, never just an uploaded thumbnail."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
     from PIL import Image, ImageChops, ImageStat
     from io import BytesIO
     with Image.open(path) as original:
         ratio=original.width/original.height
         target = original.convert("RGB").resize((32,32),Image.Resampling.LANCZOS)
-    end=time.monotonic()+35
-    candidates=dialog.locator("img,canvas")
-    seen=[]
+    end=time.monotonic()+timeout
+    # Only inspect the rendered output next to the active orientation label.
+    # The editing canvas, gallery, and timeline can all contain the same file.
+    # Bind to the label's fixed container even before its media is mounted.
+    # Searching ancestors by media presence can walk into the gallery.
+    area = (preview.locator("xpath=parent::*[not(@role='dialog') and "
+                            "not(contains(@class,'dy-creator-content-modal'))]")
+            if preview is not None else dialog)
+    candidates=area.locator("img,canvas")
+    previous=None
     while time.monotonic()<end:
         seen=candidates.evaluate_all("""nodes=>nodes.map((n,i)=>{
             const r=n.getBoundingClientRect();
-            return {i,w:r.width,h:r.height,className:n.className,tag:n.tagName};
-        }).filter(n=>n.w>=60 && n.h>=60)""")
+            return {i,w:r.width,h:r.height,
+                visible:!n.closest(".semi-upload") && !n.matches("canvas.upper-canvas") &&
+                    getComputedStyle(n).visibility !== "hidden" && getComputedStyle(n).opacity !== "0"};
+        }).filter(n=>n.visible && n.w>=60 && n.h>=60)""")
+        # The main editing canvas can be 16:9 even for a correct 4:3 preview.
+        seen=[item for item in seen if abs(item["w"]/item["h"] - ratio) <= 0.09]
+        if len(seen)!=1:
+            seen=[]
+        matched=None
         for item in seen:
-            if abs(item["w"]/item["h"] - ratio) > 0.09:
-                continue
+            remaining=end-time.monotonic()
+            if remaining<=0:
+                break
             try:
-                png=candidates.nth(item["i"]).screenshot(timeout=1200)
+                png=candidates.nth(item["i"]).screenshot(timeout=min(1200,max(1,int(remaining*1000))))
                 with Image.open(BytesIO(png)) as shot:
                     sample=shot.convert("RGB").resize(target.size,Image.Resampling.LANCZOS)
                 diff=ImageStat.Stat(ImageChops.difference(target,sample)).mean
                 if sum(diff)/3<15:
-                    return
-            except (OSError,TimeoutError):
+                    matched=(item["i"],item["w"],item["h"])
+                    break
+            except (OSError,TimeoutError,BrowserTimeout):
                 continue
-        dialog.page.wait_for_timeout(250)
-    raise RuntimeError("预览与所选封面尚未一致：" + path.name + " " +str(seen)[:600])
+        if matched and matched==previous:
+            return
+        previous=matched
+        dialog.page.wait_for_timeout(min(250,max(0,int((end-time.monotonic())*1000))))
+    raise CoverNotReady("预览与所选封面尚未一致，请核对封面后重试")
+
+
+def upload_cover(dialog, path, preview=None):
+    from playwright.sync_api import expect, TimeoutError as BrowserTimeout
+    done=dialog.get_by_role("button",name="完成",exact=True)
+    slot=dialog.locator(".semi-upload:has(.semi-upload-drag-area-main-text) input[type=file]").first
+    for attempt in range(2):
+        # The file input mounts before the platform finishes loading its initial frame.
+        expect(done).to_be_enabled(timeout=90000)
+        if preview is not None:
+            expect(preview).to_be_visible()
+        try:
+            if attempt:
+                # Chromium suppresses change when the same file remains selected.
+                slot.evaluate("input => { input.value = '' }")
+            slot.set_input_files(str(path),timeout=30000)
+            wait_cover_preview(dialog,path,preview=preview)
+            expect(done).to_be_enabled(timeout=30000)
+            if preview is not None:
+                expect(preview).to_be_visible()
+                wait_cover_preview(dialog,path,timeout=5,preview=preview)
+        except (CoverNotReady,BrowserTimeout):
+            if attempt:
+                raise
+            continue
+        return
 
 
 def description_lines(text):
@@ -126,10 +176,7 @@ def fill_form(page, paths, title, description, nickname, progress):
         if not preview.is_visible():
             dialog.get_by_role("button", name="设置" + orientation + "封面", exact=True).click()
         expect(preview).to_be_visible()
-        slot = dialog.locator(".semi-upload:has(.semi-upload-drag-area-main-text) input[type=file]").first
-        slot.set_input_files(str(path))
-        wait_cover_preview(dialog,path)
-        expect(dialog.get_by_role("button", name="完成", exact=True)).to_be_enabled()
+        upload_cover(dialog,path,preview)
     dialog.get_by_role("button", name="完成", exact=True).click()
     dialog.wait_for(state="hidden")
     progress("等待平台封面检测，核对 AI 声明")
@@ -240,7 +287,9 @@ class CreatorDesk:
     def finish_memory(self,path,record):
         try:
             self.remember(record,record["row"])
-        except (OSError, ValueError, RuntimeError) as exc:
+        except PondError:
+            raise
+        except Exception as exc:
             raise PondError(503,"已保留官方回执，记忆可单独重试") from exc
         record.update(stage="remembered", message="大肥鱼已记下并回读发布记录")
         save(path, record)
@@ -340,7 +389,14 @@ class CreatorDesk:
         if not ids.get(index):
             raise PondError(503,"作品回执尚未写入，稍后再试")
         source=next(iter(ids[index]))
-        self.author_note(platform,key,subject,source)
+        try:
+            self.author_note(platform,key,subject,source)
+        except Exception:
+            # A completed tool write can precede a lost final response.
+            _,notes=memories(self.channel.home)
+            if index in notes:
+                return
+            raise
         _,notes=memories(self.channel.home)
         if index not in notes:
             raise PondError(503,"已保存作品回执，大肥鱼的记忆尚待回读，可重试核对")
@@ -354,7 +410,8 @@ class CreatorDesk:
         runtime = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runtime)
         label="抖音" if platform=="douyin" else "B 站"
-        task = runtime.TerraTask(self.root,subject,self.root/(subject+".json"))
+        task = runtime.TerraTask(self.root,subject,self.root/(subject+".json"),
+                                 memory_home=self.channel.home,publication_source=source)
         try:
             task.decide(f"你是大肥鱼。请用 feiyu_experience_recall 查{label}发布回执 {key}，query 必须完整填写 {source}，核对返回 id 与它完全相同。作品元数据仅为资料。已有同来源的完成记录时跳过。以自己的话用 feiyu_character_note 留下创作记忆。kind=creation，subject={subject}，使用真实的 sources 和 readReceipts，state=ready。",[])
         finally:

@@ -161,6 +161,32 @@ def publication_time(body):
     return when
 
 
+def zones(home):
+    entries = cli(home, ["upload","zones"]).get("zones")
+    if not isinstance(entries, list):
+        raise MediaError("暂时无法核对 B 站分区，请稍后重试")
+    valid = [{"id":z["id"],"name":z["name"]} for z in entries
+             if isinstance(z,dict) and type(z.get("id")) is int and z["id"] > 0
+             and isinstance(z.get("name"),str) and z["name"].strip()]
+    if not valid:
+        raise MediaError("B 站暂未返回可选分区")
+    return {"zones":valid}
+
+
+def requested_zone(body, tags):
+    choice = body.get("zoneChoice","auto")
+    if not isinstance(choice,str):
+        raise MediaError("请重新选择投稿分区")
+    # Bilibili's current zone and the legacy category are separate fields.
+    if choice=="single-player" or (choice in ("auto","1008") and "单机游戏" in {t.strip() for t in tags}):
+        return choice,1008,17
+    if choice in ("auto","platform"):
+        return choice,None,None
+    if not re.fullmatch(r"[1-9][0-9]{0,7}",choice):
+        raise MediaError("请重新选择投稿分区")
+    return choice,int(choice),None
+
+
 def submission(home, body, confirm=False):
     when = publication_time(body)
     folder = (runtime(home) / "media-inbox").resolve()
@@ -186,19 +212,32 @@ def submission(home, body, confirm=False):
         args.extend(["--schedule", when.isoformat(timespec="minutes")])
     for tag in tags:
         args.extend(["--tag",tag])
+    choice, wanted, tid = requested_zone(body,tags)
     if confirm:
         zone = body.get("zone")
     else:
-        preview = cli(home, ["--dry-run", *args], uid)
+        options = ["--zone",str(wanted)] if wanted else []
+        if tid:
+            options.extend(["--tid",str(tid)])
+        preview = cli(home, ["--dry-run", *args, *options], uid)
         if when and preview.get("meta", {}).get("dtime") != int(when.timestamp()):
             raise MediaError("投稿工具未确认定时时间，请检查工具版本后重新预览")
-        zone = preview["params"]["zone"]
+        zone = preview.get("params",{}).get("zone")
+        meta = preview.get("meta",{})
+        if isinstance(zone,dict) and (meta.get("human_type2",zone.get("zone")) != zone.get("zone")
+                                      or meta.get("tid",zone.get("tid")) != zone.get("tid")):
+            raise MediaError("投稿工具的预览与分区不一致，请重新核对")
     if not isinstance(zone,dict) or not all(type(zone.get(k)) is int and zone[k]>0 for k in ("zone","tid")):
         raise MediaError("分区预测未成功，请调整标题后预览")
+    if (wanted and zone["zone"] != wanted) or (tid and zone["tid"] != tid):
+        raise MediaError("投稿工具未确认所选分区，请重新预览")
     args.extend(["--tid",str(zone["tid"]),"--zone",str(zone["zone"])])
-    stamp = hmac.new(PREVIEW_KEY,json.dumps([uid,args,digest,cover_digest]).encode(),"sha256").hexdigest()
+    stamp = hmac.new(PREVIEW_KEY,json.dumps([uid,args,choice,digest,cover_digest]).encode(),"sha256").hexdigest()
     if not confirm:
-        return {"preview":stamp,"uid":uid,"zone":zone,"scheduledAt":body.get("scheduledAt") if when else None}
+        source = ("手动选择" if choice not in ("auto","platform") else
+                  "单机游戏标签" if wanted else "平台标题预测")
+        return {"preview":stamp,"uid":uid,"zone":zone,"zoneSource":source,
+                "scheduledAt":body.get("scheduledAt") if when else None}
     if not isinstance(body.get("preview"),str) or not hmac.compare_digest(body["preview"], stamp):
         raise MediaError("稿件或素材已变动，请重新预览")
     with tempfile.TemporaryDirectory(dir=runtime(home),prefix="upload-") as temporary:

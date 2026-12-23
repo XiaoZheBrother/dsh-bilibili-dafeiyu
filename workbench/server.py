@@ -265,7 +265,7 @@ def handler_for(home,port,pond=None,read_only=False):
             if read_only:
                 return self.respond(403,b'{"error":"Preview is read-only"}')
             path=self.path
-            if path not in ('/api/publication/memory','/api/douyin','/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
+            if path not in ('/api/publication/memory','/api/douyin','/api/proposals','/api/media/config','/api/media/preview','/api/media/submit','/api/media/status','/api/media/zones','/api/settings','/api/external-mentions','/api/comment-prefill','/api/login/start','/api/login/poll'):
                 return self.respond(405,b'{"error":"unsupported operation"}')
             if (self.headers.get('Host') not in (f'127.0.0.1:{port}',f'localhost:{port}')
                 or self.headers.get('Origin')!='http://'+self.headers.get('Host','')
@@ -304,6 +304,9 @@ def handler_for(home,port,pond=None,read_only=False):
                     if not isinstance(body,dict):raise PondError(400,'请求格式错误')
                     try:
                         if path.endswith('/config'):result=media.configure(home,body)
+                        elif path.endswith('/zones'):
+                            if body:raise PondError(400,'查询分区不接受额外参数')
+                            result=media.zones(home)
                         elif path.endswith('/status'):
                             bv=body.get('bvid','')
                             if not isinstance(bv,str) or not media.BV.fullmatch(bv):raise PondError(400,'无效的 BV 号')

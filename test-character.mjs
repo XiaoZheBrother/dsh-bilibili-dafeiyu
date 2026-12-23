@@ -8,7 +8,35 @@ import {collectExperiences,curiosityContext} from './lib/experience-adapter.mjs'
 import {Coordinator} from './lib/coordinator.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {appendNote} from './lib/atomic-note.mjs'
+import {publicationTools} from './lib/publication-tools.mjs'
 const fresh=()=>new CharacterStore(mkdtempSync(join(tmpdir(),'character-')))
+test('publication bridge reads a single receipt and accepts only its own ready note',t=>{
+ const s=fresh()
+ t.after(()=>s.close())
+ const subject='douyin-work-123',source='douyin:publication:123'
+ for(const id of ['123','456'])s.append({id:'douyin:publication:'+id,kind:'publication',coverage:'receipt',
+   source:'https://www.douyin.com/video/'+id,body:{id,title:'作品'+id}})
+ assert.throws(()=>publicationTools(s,subject,'douyin:publication:456'))
+ const other=publicationTools(s,subject,source)
+ const prior=other.get('feiyu_experience_recall').execute({query:source}).items[0].readReceipt
+ const tools=publicationTools(s,subject,source)
+ const recall=tools.get('feiyu_experience_recall').execute, note=tools.get('feiyu_character_note').execute
+ for(const query of ['','douyin:publication:456','作品'])assert.throws(()=>recall({query}))
+ const view=recall({query:source})
+ assert.equal(view.items.length,1)
+ assert.equal(view.items[0].id,source)
+ assert.ok(!JSON.stringify(view).includes('作品456'))
+ const data={title:'新作品',body:'记下自己发布的作品',reason:'留个纪念',state:'ready',sources:[source],readReceipts:[view.items[0].readReceipt]}
+ const post=(patch={},type={})=>note({kind:'creation',subject,payload:JSON.stringify({...data,...patch}),...type})
+ for(const args of [{state:'draft'},{readReceipts:[prior]},{extra:true},{sources:['douyin:publication:456']}])assert.throws(()=>post(args))
+ assert.throws(()=>post({},{kind:'decision',subject:'exploration'}))
+ assert.throws(()=>post({},{subject:'douyin-work-456'}))
+ assert.equal(s.authored('creation').length,0)
+ const saved=post()
+ assert.equal(saved.stored,true)
+ assert.equal(post({body:'重复提交'}).id,saved.id)
+ assert.equal(s.authored('creation').length,1)
+})
 test('immutable evidence, duplicate import and explicit source coverage',()=>{
  const s=fresh();try{const e={id:'a',kind:'subtitle',source:'tool',body:'鲸鱼和海洋',coverage:'partial'};s.append(e);s.append(e);assert.equal(s.recall().length,1);assert.throws(()=>s.append({...e,body:'changed'}));assert.equal(s.recall('鲸鱼')[0].coverage,'partial')}finally{s.close()}
 })

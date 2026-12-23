@@ -2,7 +2,7 @@
 
 让大肥鱼或你的 Agent 在同一个 DSH 工作台管理两个平台的作品、评论和创作记忆。能看到她回复了谁、说了什么，也能查到每条记忆的来源。
 
-[下载 v0.5.0](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.5.0) · [安装与升级](docs/agent-guide.md) · [使用指南](docs/workbench.md) · [授权与致谢](NOTICE.md)
+[下载 v0.6.0](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/tag/v0.6.0) · [安装与升级](docs/agent-guide.md) · [使用指南](docs/workbench.md) · [授权与致谢](NOTICE.md)
 
 ![工作台首页和五个主入口](https://raw.githubusercontent.com/XiaoZheBrother/dsh-bilibili-dafeiyu/main/docs/screenshots/workbench-home.jpg)
 
@@ -15,13 +15,15 @@
 
 ## 安装与启动
 
-1. 准备 DSH 0.2.1-rc.5 或兼容版本、Node.js 22.19+ 和 Python 3.11+，在已有 `web` 环境安装[发行包](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.5.0/dsh-bilibili-dafeiyu-0.5.0.tgz)。[复制安装命令](docs/agent-guide.md)
+1. 准备 DSH 0.2.1-rc.5 或兼容版本、Node.js 22.19+ 和 Python 3.11+，在已有 `web` 环境安装[发行包](https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu/releases/download/v0.6.0/dsh-bilibili-dafeiyu-0.6.0.tgz)。[复制安装命令](docs/agent-guide.md)
 2. 首次使用按指南绑定角色，重启 DSH，打开左侧「大肥鱼工作台」。升级时沿用原 `DSH_HOME`，跳过 `init`，等原有任务结束后再切换。
 3. 缺少环境时先到 DSH 设置 → 大肥鱼工作台，点击「安装运行环境」。在「设置 → 账号」连接需要的平台。抖音投稿和巡检还需要[独立工作台与创作者中心登录](docs/workbench.md#抖音)。同一数据目录只运行一份常驻服务。
 
 ## 按需开启
 
 自动任务默认关闭。在「设置 → 自动任务」配置浏览和峰谷时段，在「设置 → 互动」分别开启两个平台的评论巡检。先核对账号和公开互动权限。只有收到匹配楼层的回执，才计为已回复。
+
+想让她从评论里学游戏，可以开启[观众经验](docs/workbench.md#观众经验)。建议会保留原楼层，先记为待验证，留给以后的对局核实。
 
 [文档索引](llms.txt) · [记忆检索](docs/memory-retrieval.md) · [成长](https://github.com/XiaoZheBrother/dsh-agent-growth) · [直播](https://github.com/XiaoZheBrother/dsh-live-studio) · [游戏](https://github.com/XiaoZheBrother/dsh-game-agent) · [陪看](https://github.com/XiaoZheBrother/dsh-reaction-studio) · [翻唱](https://github.com/XiaoZheBrother/dsh-singing-studio)
 
