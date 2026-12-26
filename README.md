@@ -17,6 +17,14 @@
 
 ## 安装与启动
 
+**从 DSH 客户端安装**（可选）。在已启用自定义插件市场的客户端，打开「插件 → 发现 → 管理索引源」，添加下方作者索引，选中后搜索「大肥鱼」。只安装需要的插件。游戏和陪看需先安装同一索引中的直播工作室，无需开播。
+
+```text
+https://raw.githubusercontent.com/XiaoZheBrother/dsh-bilibili-dafeiyu/main/docs/dsh-market.json
+```
+
+**从命令行安装工作台**
+
 1. 准备 DSH 0.2.1-rc.5 或兼容版本、Node.js 22.19+ 和 Python 3.11+，在已有 `web` 环境执行下方命令。
 
    ```powershell

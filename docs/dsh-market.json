@@ -1,0 +1,121 @@
+{
+  "format": 1,
+  "title": "大肥鱼插件 · XiaoZheBrother",
+  "description": "作者维护的 npm 精确版本索引。游戏和陪看需先安装直播工作室。",
+  "plugins": [
+    {
+      "name": "@xiaozhebrother/dsh-bilibili-dafeiyu",
+      "title": "大肥鱼 · B 站与抖音工作台",
+      "author": "XiaoZheBrother",
+      "description": "让你的大肥鱼 / Agent 管理 B 站与抖音的作品、互动、投稿和可溯源的共享记忆。",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-bilibili-dafeiyu",
+      "versions": [
+        {
+          "version": "0.6.1",
+          "publishTimestamp": 1798253373,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xiaozhebrother/dsh-agent-growth",
+      "title": "大肥鱼 · 成长与记忆",
+      "author": "XiaoZheBrother",
+      "description": "让你的大肥鱼 / Agent 从真实素材中学习、自主关注、复盘作品并积累可追溯记忆；适用于 DeepSeek Harness，可自定义角色。",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-agent-growth"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-agent-growth",
+      "versions": [
+        {
+          "version": "0.3.2",
+          "publishTimestamp": 1798253374,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xiaozhebrother/dsh-live-studio",
+      "title": "大肥鱼 · 直播工作室",
+      "author": "XiaoZheBrother",
+      "description": "让你的大肥鱼 / Agent 成为虚拟主播：B 站弹幕互动、语音回复、内置 Live2D 舞台与直播账本；不包含模型素材。",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-live-studio"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-live-studio",
+      "versions": [
+        {
+          "version": "0.2.0-alpha.7",
+          "publishTimestamp": 1798252658,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xiaozhebrother/dsh-game-agent",
+      "title": "大肥鱼 · 游戏智能体",
+      "author": "XiaoZheBrother",
+      "description": "请先安装同一索引中的直播工作室。让你的大肥鱼 / Agent 通过工具自主玩游戏、接受观众指令并复盘经验；当前适配修改版红警 2 网页接口。",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-game-agent"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-game-agent",
+      "versions": [
+        {
+          "version": "0.1.0-alpha.8",
+          "publishTimestamp": 1798253374,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xiaozhebrother/dsh-reaction-studio",
+      "title": "大肥鱼 · 陪看工作室",
+      "author": "XiaoZheBrother",
+      "description": "请先安装同一索引中的直播工作室。让你的大肥鱼 / Agent 自主陪看：连续理解剧情、自主开口与暂停分析，合成语音、字幕和 Live2D 的离线 reaction 视频。",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-reaction-studio"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-reaction-studio",
+      "versions": [
+        {
+          "version": "0.1.0-alpha.7",
+          "publishTimestamp": 1798253373,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xiaozhebrother/dsh-singing-studio",
+      "title": "大肥鱼 · 唱歌工作室",
+      "author": "XiaoZheBrother",
+      "description": "让你的大肥鱼或 Agent 用本机 RVC 音色试唱、制作整首并从断点续唱",
+      "repository": {
+        "url": "https://github.com/XiaoZheBrother/dsh-singing-studio"
+      },
+      "homepage": "https://www.npmjs.com/package/@xiaozhebrother/dsh-singing-studio",
+      "versions": [
+        {
+          "version": "0.2.1",
+          "publishTimestamp": 1798253373,
+          "source": {
+            "type": "npm"
+          }
+        }
+      ]
+    }
+  ]
+}
