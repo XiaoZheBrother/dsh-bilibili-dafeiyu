@@ -33,7 +33,7 @@ async function loadWith(cfgJson) {
     on: () => {}, debounce: (f) => f,
     settings: { describe: () => [], update: async () => {} },
     tools: { register: () => () => {} },
-    webServer: { register: (r) => { routes.push(r); return () => {} } },
+    connection:{requestRejection:()=>undefined},webServer: { register: (r) => { routes.push(r); return () => {} } },
   }
   try {
     mod.apply(ctx, {})

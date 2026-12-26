@@ -30,6 +30,17 @@ try {
  assert(tools.includes('feiyu_chat_portrait_note'))
  assert.equal(new Set(tools).size,tools.length)
  assert(routes.some(r=>r.path==='/api/bili-pond'))
+ const pond=routes.find(r=>r.path==='/api/bili-pond')
+ async function probe(method,url){
+  let status
+  await pond.handler({method,url:'/api/bili-pond/'+url,headers:{}},{writeHead:s=>{status=s},end(){},setHeader(){}})
+  return status
+ }
+ assert.equal(await probe('GET','status'),503)
+ ctx.connection={requestRejection:()=>401}
+ for(const path of ['config','run','install','login/start'])assert.equal(await probe('POST',path),401)
+ ctx.connection={requestRejection:()=>undefined}
+ assert.equal(await probe('GET','status'),200)
  const identity=routes.find(r=>r.path==='/api/feiyu-runtime/identity')
  let output
  identity.handler({}, {writeHead(){},end:body=>{output=JSON.parse(body)}})

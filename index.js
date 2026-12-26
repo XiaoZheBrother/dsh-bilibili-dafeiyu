@@ -49,7 +49,8 @@ import { harvestReport, appendHistory, enrich, readHistory } from './lib/history
 import { isBvid as isBvRef, readLikeEvents, appendLikeEvent, currentLike, countToday as countLikedToday, listForUi as likesForUi, describeFromHistory as describeLikeTarget } from './lib/likes.mjs'
 
 export const name = 'bili-pond'
-export const inject = ['webServer', 'tools', 'settings']
+import { pondDenial } from './lib/host-access.mjs'
+export const inject = ['webServer', 'tools', 'settings', 'connection']
 
 /**
  * 🔴 每个字段都要 `.extra('volatile', true)`：DSH 的 settings.update() 只认 volatile 字段
@@ -3814,6 +3815,8 @@ const pondAccount = async () => {
       kind: 'prefix',
       path: '/api/bili-pond',
       handler: async (req, res) => {
+        const denied = pondDenial(ctx, req)
+        if (denied) return sendJson(res, denied, {ok:false,error:'DSH authentication required'})
         try { await handle(req, res, new URL(req.url, 'http://127.0.0.1')) } catch (e) {
           sendJson(res, 500, { ok: false, error: e?.message ?? String(e) })
         }

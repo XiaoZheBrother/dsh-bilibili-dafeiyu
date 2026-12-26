@@ -211,6 +211,11 @@ def handler_for(home,port,pond=None,read_only=False):
     guard=CommentGuard(douyin)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
+        def parse_request(self):
+            if not super().parse_request():return False
+            if isinstance(pond,Pond) and os.environ.get('FEIYU_STUDIO_CHILD')=='1':
+                pond.viewer.grant=self.headers.get('X-Feiyu-View')
+            return True
         def respond(self,status,body,content_type='application/json; charset=utf-8'):
             # Drain a bounded rejected body before closing HTTP/1.0 on Windows;
             # unread inbound bytes can otherwise reset the connection and hide 4xx.

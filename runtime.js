@@ -8,7 +8,7 @@ import { stateDirOf } from './lib/state.mjs'
 import { dirname } from 'node:path'
 
 export const name='bili-pond' // Existing DSH settings namespace stays stable.
-export const inject=[...engine.inject,'connection']
+export const inject=engine.inject
 export const Config=engine.Config
 export async function apply(ctx,config) {
   enablePrefill(dirname(stateDirOf(ctx)))

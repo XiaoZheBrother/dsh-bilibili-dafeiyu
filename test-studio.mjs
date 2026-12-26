@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { pondDenial } from './lib/host-access.mjs'
 import { mountStudio } from './lib/studio.mjs'
 
 test('packaged viewer loads on the host origin and keeps its write boundary', async () => {
@@ -12,7 +13,11 @@ test('packaged viewer loads on the host origin and keeps its write boundary', as
   const routes=[],dispose=[]
   let engineCalls=0
   const server=http.createServer((req,res)=>{
-    if(req.url==='/api/bili-pond/status'){engineCalls++;res.writeHead(200,{'Content-Type':'application/json'});res.end('{"ok":true}');return}
+    if(req.url==='/api/bili-pond/status'){
+      if(!req.headers['x-feiyu-view'] || pondDenial(ctx,req)!==undefined || pondDenial(ctx,req)!==403){
+        res.writeHead(403);res.end();return
+      }
+      engineCalls++;res.writeHead(200,{'Content-Type':'application/json'});res.end('{"ok":true}');return}
     const route=routes.find(r=>r.kind==='exact'?req.url===r.path:req.url.startsWith(r.path))
     if(route)Promise.resolve(route.handler(req,res)).catch(()=>{res.statusCode=500;res.end()})
     else{res.statusCode=404;res.end()}
@@ -43,7 +48,7 @@ test('packaged viewer loads on the host origin and keeps its write boundary', as
     assert.equal(snap.status,200)
     assert.equal((await fetch(origin+'/dafeiyu-studio/api/settings',{headers:{origin:'https://example.com'}})).status,403)
     assert.equal((await fetch(origin+'/dafeiyu-studio/api/media/config',{method:'POST',headers:{origin}})).status,403)
-    await fetch(origin+'/dafeiyu-studio/api/settings')
+    assert.equal((await fetch(origin+'/dafeiyu-studio/api/settings')).status,200)
     assert.ok(engineCalls>0,'settings reaches this DSH origin rather than a fixed port')
   }finally{
     for(const fn of dispose.reverse())fn()

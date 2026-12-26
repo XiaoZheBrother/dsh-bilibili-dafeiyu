@@ -73,7 +73,7 @@ async function withPlugin({ cfg = {}, seed = [], cooldown = null, mcp = {} } = {
     on: () => {}, debounce: (f) => f,
     settings: { describe: () => [], update: async () => {} },
     tools: { register: (t) => { tools.set(t.name, t); return () => { tools.delete(t.name) } } },
-    webServer: { register: (r) => { routes.push(r); return () => {} } },
+    connection:{requestRejection:()=>undefined},webServer: { register: (r) => { routes.push(r); return () => {} } },
   }
   const ret = mod.apply(ctx, {})
   if (typeof ret === 'function') disposers.push(ret)

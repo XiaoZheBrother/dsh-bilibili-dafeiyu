@@ -31,14 +31,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Pond:
     def __init__(self,home,origin='http://127.0.0.1:3086'):
         self.origin=origin
+        self.viewer=threading.local()
         self.home=home;self.token=secrets.token_urlsafe(32);self.lock=threading.Lock();self.login=None
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
 
     def call(self,path,body=None):
         # No caller-controlled host, path, proxy, cookies or redirect forwarding.
         if path not in ('status','config','models','login/start','login/poll'):raise PondError(404,'不支持的操作')
+        headers={'Content-Type':'application/json'}
+        grant=getattr(self.viewer,'grant',None)
+        if grant and os.environ.get('FEIYU_STUDIO_CHILD')=='1':
+            headers['X-Feiyu-View']=grant
         req=urllib.request.Request(self.origin+'/api/bili-pond/'+path,
-             data=None if body is None else json.dumps(body).encode(),headers={'Content-Type':'application/json'})
+             data=None if body is None else json.dumps(body).encode(),headers=headers)
         try:
             with self.http.open(req,timeout=20) as r:
                 raw=r.read(2_000_001)
@@ -47,6 +52,8 @@ class Pond:
                 if not isinstance(value,dict) or value.get('ok') is False:raise ValueError()
                 return value
         except urllib.error.HTTPError as e:
+            if e.code in (401,403):
+                raise PondError(403,'请在已登录的 DSH 内打开大肥鱼工作台进行 B 站设置或登录。') from e
             if e.code==400:
                 try:message=json.loads(e.read(10000)).get('error','设置格式不正确')
                 except (ValueError,TypeError):message='设置格式不正确'
@@ -115,7 +122,11 @@ class Pond:
             return {'uids':list(data),'revision':self.revision(data)}
 
     def settings(self):
-        raw=self.call('status');cfg=self.public(raw.get('config',{}))
+        try:raw=self.call('status')
+        except PondError as err:
+            if err.status!=403 or os.environ.get('FEIYU_STUDIO_CHILD')=='1':raise
+            raw={'hostLoginRequired':True}
+        cfg=self.public(raw.get('config',{}))
         policies={}
         for filename,fields in [('feiyu-policy.json',('enabled','dailyAttempts','minimumIntervalSeconds')),
                                 ('share-target.json',('uid','name','mode'))]:
@@ -124,7 +135,7 @@ class Pond:
                 policies[filename]={k:source[k] for k in fields if k in source}
             except (OSError,ValueError,TypeError):policies[filename]=None
         mentions=self.external_mentions()
-        return {'commentPrefill':self.prefill(),'externalMentions':{'uids':list(mentions),'revision':self.revision(mentions)},'config':cfg,'revision':self.revision(cfg),'csrf':self.token,'policies':policies,
+        return {'hostLoginRequired':bool(raw.get('hostLoginRequired')),'commentPrefill':self.prefill(),'externalMentions':{'uids':list(mentions),'revision':self.revision(mentions)},'config':cfg,'revision':self.revision(cfg),'csrf':self.token,'policies':policies,
                 'schedule':raw.get('schedule'), 'status':{k:raw.get(k) for k in ('loggedIn','venvReady','running','finalizing','roundsToday','pickedToday','asrUsedToday','lastRunAt','version')},
                 'notSynced':[k for k in raw.get('notSynced',[]) if k in FIELDS]}
 
