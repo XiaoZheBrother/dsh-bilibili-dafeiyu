@@ -23,6 +23,8 @@
 https://raw.githubusercontent.com/XiaoZheBrother/dsh-bilibili-dafeiyu/main/docs/dsh-market.json
 ```
 
+[自动同步](.github/workflows/sync-dsh-market.yml)每 6 小时检查一次六个包的 npm `latest`，包括标为 `latest` 的预发布版。校验失败会保留上次的索引。已安装的插件仍由你选择何时升级。
+
 **从命令行安装工作台**
 
 1. 准备 DSH 0.2.1-rc.5 或兼容版本、Node.js 22.19+ 和 Python 3.11+，在已有 `web` 环境执行下方命令。
