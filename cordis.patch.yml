@@ -1,5 +1,5 @@
 - insert:
     - id: bili-pond
-      name: dsh-bilibili-dafeiyu
+      name: "@xiaozhebrother/dsh-bilibili-dafeiyu"
       config:
         enabled: true

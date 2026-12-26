@@ -404,8 +404,11 @@ class CreatorDesk:
     def author_note(self,platform,key,subject,source):
         self.root.mkdir(parents=True,exist_ok=True)
         module = Path(__file__).resolve().parents[2]/"dsh-live-studio/backend/terra_task_session.py"
-        if (not module.is_file() or module.resolve().parents[5]!=self.channel.home.resolve()):
-            raise PondError(503,"作品号已保存；需安装本地 Terra 会话模块后重试记忆")
+        packages = module.parents[2]
+        modules = packages.parent if packages.name == '@xiaozhebrother' else packages
+        if (not module.is_file() or module.resolve() != module or modules.name != 'node_modules'
+                or modules.parent.parent != self.channel.home.resolve() / 'profiles'):
+            raise PondError(503,"作品号已保存；需安装配套直播插件的 Codex 会话模块后重试记忆")
         spec = importlib.util.spec_from_file_location("creator_terra",module)
         runtime = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runtime)

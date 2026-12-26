@@ -1,6 +1,6 @@
 {
-  "name": "dsh-bilibili-dafeiyu",
-  "version": "0.6.0",
+  "name": "@xiaozhebrother/dsh-bilibili-dafeiyu",
+  "version": "0.6.1",
   "description": "让你的大肥鱼 / Agent 管理 B 站与抖音的作品、互动、投稿和可溯源的共享记忆。",
   "keywords": [
     "dsh",
@@ -96,7 +96,6 @@
     "name": "XiaoZheBrother",
     "url": "https://github.com/XiaoZheBrother"
   },
-  "private": true,
   "contributors": [
     {
       "name": "YOYOLnFu",
@@ -107,5 +106,8 @@
     "type": "git",
     "url": "git+https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu.git"
   },
-  "homepage": "https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu"
+  "homepage": "https://github.com/XiaoZheBrother/dsh-bilibili-dafeiyu",
+  "publishConfig": {
+    "access": "public"
+  }
 }
